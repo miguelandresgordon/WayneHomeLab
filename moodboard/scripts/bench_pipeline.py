@@ -54,6 +54,7 @@ def main() -> int:
     ap.add_argument("--home", type=Path, required=True)
     ap.add_argument("-n", type=int, default=20)
     ap.add_argument("--size", default="4032x3024")
+    ap.add_argument("--no-rebuild", action="store_true", help="skip the rebuild check (large datasets)")
     args = ap.parse_args()
     home: Path = args.home.resolve()
     if PROJECT_ROOT in (home, *home.parents):
@@ -83,13 +84,14 @@ def main() -> int:
     errors = checks.run(cfg)
     print(f"check: {len(errors)} error(s)")
     fails += errors
-    first = build.tree_hash(cfg.public)
-    shutil.rmtree(cfg.public / "img")
-    t0 = time.perf_counter()
-    images.rebuild(cfg)
-    print(f"rebuild: {time.perf_counter() - t0:.1f}s; tree {first[:12]} → {build.tree_hash(cfg.public)[:12]}")
-    if build.tree_hash(cfg.public) != first:
-        fails.append("rebuild is not byte-for-byte reproducible")
+    if not args.no_rebuild:
+        first = build.tree_hash(cfg.public)
+        shutil.rmtree(cfg.public / "img")
+        t0 = time.perf_counter()
+        images.rebuild(cfg)
+        print(f"rebuild: {time.perf_counter() - t0:.1f}s; tree {first[:12]} → {build.tree_hash(cfg.public)[:12]}")
+        if build.tree_hash(cfg.public) != first:
+            fails.append("rebuild is not byte-for-byte reproducible")
     leftovers = [p.name for p in cfg.inbox.iterdir()]
     if leftovers:
         fails.append(f"inbox not empty: {leftovers}")
