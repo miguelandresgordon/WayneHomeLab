@@ -13,4 +13,4 @@ rebuild: ; $(PY) images rebuild && $(PY) build
 remove:  ; $(PY) images remove $(ID)
 watch:   ; $(PY) images watch
 test:    ; .venv/bin/pytest
-lint:    ; .venv/bin/ruff check tools tests && .venv/bin/ruff format --check tools tests
+lint:    ; .venv/bin/ruff check tools tests scripts && .venv/bin/ruff format --check tools tests scripts

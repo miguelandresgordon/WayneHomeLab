@@ -1,4 +1,50 @@
-:root { color-scheme: light; --bg: #fafafa; --gap: 2vw; }
+/* Moodboard (DDR-001): rejilla de celdas uniformes, sin cromo. */
+:root { color-scheme: light; --bg: #fafafa; --gap: clamp(8px, 2vw, 28px); --focus: #111; }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); }
-main { min-height: 100vh; padding: var(--gap); }
+
+main {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gap);
+  padding: var(--gap);
+}
+@media (min-width: 700px) { main { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1100px) { main { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (min-width: 1600px) { main { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+
+/* Celda uniforme: el hueco existe antes de que llegue la imagen (CLS ≈ 0). */
+.cell {
+  display: block;
+  aspect-ratio: 4 / 5;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 400px;
+  cursor: zoom-in;
+}
+.cell img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  transition: opacity .25s ease-out;
+}
+.cell img.ok { background: none !important; }
+.cell:focus-visible, .lightbox:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+
+.sentinel { height: 1px; }
+
+.lightbox {
+  width: 100vw; height: 100vh; max-width: 100vw; max-height: 100vh;
+  margin: 0; padding: var(--gap); border: 0;
+  background: var(--bg);
+  cursor: zoom-out;
+}
+.lightbox::backdrop { background: var(--bg); }
+.lightbox img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.lightbox[open] { animation: fade .2s ease-out; }
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .lightbox[open] { animation: none; }
+  .cell img { transition: none; }
+}
