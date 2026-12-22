@@ -113,7 +113,7 @@ def test_marker_digits_and_level2_list_numbers_are_not_facts() -> None:
     raw = "cosas para la cocina\nestantes de roble ⟦1⟧\nazulejo blanco\n"
     out = "## Cocina\n\n1. Estantes de roble ⟦1⟧\n2. Azulejo blanco\n"
     assert agent.fidelity_issues(raw, out, 2) == []
-    assert any("similitud" in i for i in agent.fidelity_issues(raw, out, 1))
+    assert any("solo en nivel 2" in i for i in agent.fidelity_issues(raw, out, 1))
 
 
 def test_marker_order_is_enforced() -> None:
@@ -293,6 +293,8 @@ def test_unavailable_or_invalid_agent_falls_back_to_level0(cfg: Config, bad) -> 
     capture.process(cfg, today=D, backend=Fake(bad))
     note, rep = one(cfg)
     assert note.body == "Idea\n" and rep["level_applied"] == 0 and rep["agent_issues"]
+    expected = "agente no disponible" if isinstance(bad, agent.AgentError) else "descartada"
+    assert any(expected in w for w in rep["warnings"]), rep["warnings"]
 
 
 def test_markers_and_refs_survive_the_agent(cfg: Config) -> None:

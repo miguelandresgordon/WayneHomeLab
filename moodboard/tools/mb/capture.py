@@ -23,7 +23,7 @@ from typing import Any
 
 import imagehash
 
-from mb import images, notes
+from mb import agent, images, notes
 from mb.config import Config
 from mb.fsutil import append_line, atomic_write_bytes, guard, write_scope
 from mb.store import load_items
@@ -263,6 +263,7 @@ def ingest(cfg: Config, now: float | None = None) -> IngestResult:
 class ProcessResult:
     proposed: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
+    agent_off: str | None = None  # why there is no agent this run (level 0 only)
 
 
 def _proposals_dir(cfg: Config) -> Path:
@@ -300,9 +301,39 @@ def _diff(raw: str, proposal: str) -> str:
     )
 
 
-def process(cfg: Config, today: dt.date | None = None) -> ProcessResult:
+def _voice(cfg: Config) -> tuple[list[str], list[str]]:
+    """Tag vocabulary of the notebook and the newest published, non-private bodies as voice examples."""
+    existing, _ = notes.load_notes(cfg)
+    vocabulary = sorted({t for n in existing for t in n.meta.tags})
+    published = sorted(
+        (n for n in existing if n.meta.status == "published" and not n.meta.private),
+        key=lambda n: (n.meta.published or n.meta.date, n.meta.id),
+        reverse=True,
+    )
+    return vocabulary, [n.body[:1200] for n in published[: int(cfg.agent["examples"])]]
+
+
+def process(
+    cfg: Config,
+    today: dt.date | None = None,
+    *,
+    backend: agent.Backend | None | str = "config",
+    level: int | None = None,
+) -> ProcessResult:
+    """Archived captures without a proposal → ``staging/notes/<id>/``.
+
+    ``backend="config"`` builds it from ``moodboard.toml``; ``None`` forces level 0. ``level``
+    replaces the default level for captures that do not set ``nivel`` themselves.
+    """
     res = ProcessResult()
+    if backend == "config":
+        backend, res.agent_off = agent.backend_from_config(cfg)
+    elif backend is None:
+        res.agent_off = "agent disabled"
+    editor = agent.Editor(cfg, backend) if backend is not None else None
+    default_level = int(cfg.capture_opts["default_level"]) if level is None else level
     items = load_items(cfg)
+    vocabulary, examples = _voice(cfg)
     with write_scope(cfg.staging, cfg.cache / "agent"):
         for entry in ledger(cfg):
             if entry["kind"] != "text":
@@ -313,7 +344,7 @@ def process(cfg: Config, today: dt.date | None = None) -> ProcessResult:
             if nid in known:
                 continue  # already proposed, accepted or rejected
             captured = dt.date.fromisoformat(entry["captured"])
-            c = parse_capture(raw, captured, int(cfg.capture_opts["default_level"]))
+            c = parse_capture(raw, captured, default_level)
             if c.edit:
                 res.skipped.append(f"{entry['capture_id']}: edit captures arrive in phase 7")
                 continue
@@ -325,18 +356,39 @@ def process(cfg: Config, today: dt.date | None = None) -> ProcessResult:
             taken = {n.meta.slug for n in notes.load_notes(cfg)[0]} | _staged_slugs(cfg)
             title = title_from(body)
             warnings = list(c.warnings)
-            if len(c.tags) > 5:
-                warnings.append(f"only the first 5 tags kept: {', '.join(c.tags[5:])} dropped")
+            tags = list(c.tags)
+            out = None
+            if editor is not None and c.level > 0:
+                out = editor.edit(body, c.level, vocabulary=vocabulary, examples=examples, private=c.private)
+                warnings += out.warnings
+                if out.accepted:
+                    title, body = out.title, out.body
+                    for t in out.tags_suggested:
+                        slug = notes.slugify(t)
+                        if slug and slug not in tags:
+                            tags.append(slug)
+                            if slug not in vocabulary:
+                                warnings.append(f"etiqueta nueva sugerida: {slug}")
+                elif out.issues and out.issues[0].startswith("agente no disponible"):
+                    warnings.append(f"{out.issues[0]}: se usa el nivel 0")
+                elif out.issues:
+                    warnings.append("propuesta del agente descartada: se usa el nivel 0 (ver agent_issues)")
+            applied = c.level if out is not None and out.accepted else 0
+            if len(tags) > 5:
+                warnings.append(f"only the first 5 tags kept: {', '.join(tags[5:])} dropped")
             meta = notes.NoteMeta(
                 id=nid,
                 slug=notes.unique_slug(notes.slugify(title), taken),
                 date=captured,
                 title=title,
-                tags=c.tags[:5],
+                tags=tags[:5],
                 status="draft",
                 refs=refs,
                 private=c.private,
                 source=entry["capture_id"],
+                agent=notes.AgentMeta(model=backend.model, prompt=editor.prompt, level=applied)
+                if applied
+                else None,
             )
             note = notes.Note(meta, body)
             kinds = sorted(notes.sensitive.scan(f"{title}\n{body}"))
@@ -344,27 +396,36 @@ def process(cfg: Config, today: dt.date | None = None) -> ProcessResult:
             warnings += [f"pending image (run make add): {r}" for r in entry["pending_refs"]]
             if candidates:
                 warnings.append(f"candidate refs to confirm: {', '.join(candidates)}")
-            if c.level > 0:
-                warnings.append(f"level {c.level} requested; level 0 applied (no agent)")
+            if c.level > 0 and editor is None:
+                warnings.append(f"level {c.level} requested; level 0 applied ({res.agent_off})")
             report = {
                 "capture_id": entry["capture_id"],
                 "level_requested": c.level,
-                "level_applied": 0,
-                "backend": None,
-                "changes": ["normalización determinista (nivel 0)"],
-                "doubts": [],
+                "level_applied": applied,
+                "backend": backend.name if applied else None,
+                "model": backend.model if applied else None,
+                "prompt": editor.prompt if applied else None,
+                "agent_tried": backend.name if out is not None else None,
+                "agent_issues": out.issues if out is not None else [],
+                "agent_cached": out.cached if out is not None else False,
+                "agent_elapsed": out.elapsed if out is not None else None,
+                "tags_suggested": out.tags_suggested if out is not None else [],
+                "sensitive_hint": out.sensitive_hint if out is not None else False,
+                "changes": out.changes if applied else ["normalización determinista (nivel 0)"],
+                "doubts": out.doubts if applied else [],
                 "candidates": candidates,
                 "pending_refs": entry["pending_refs"],
                 "sensitive": kinds,
                 "warnings": warnings,
             }
-            out = _proposals_dir(cfg) / nid
+            dest = _proposals_dir(cfg) / nid
             proposal = notes.dump(note)
-            atomic_write_bytes(out / "raw.md", raw.encode("utf-8"))
-            atomic_write_bytes(out / "proposal.md", proposal.encode("utf-8"))
-            atomic_write_bytes(out / "diff.patch", _diff(raw, proposal).encode("utf-8"))
+            atomic_write_bytes(dest / "raw.md", raw.encode("utf-8"))
+            atomic_write_bytes(dest / "proposal.md", proposal.encode("utf-8"))
+            atomic_write_bytes(dest / "diff.patch", _diff(raw, proposal).encode("utf-8"))
             atomic_write_bytes(
-                out / "report.json", (json.dumps(report, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+                dest / "report.json",
+                (json.dumps(report, ensure_ascii=False, indent=2) + "\n").encode("utf-8"),
             )
             res.proposed.append(nid)
     return res

@@ -16,7 +16,7 @@ Decisiones: [DDR-001](ddr/DDR-001-moodboard-infinito.md) · [DDR-002](ddr/DDR-00
 | 3 · Uso diario (2 semanas, en paralelo) | — | pendiente (Miguel) |
 | 4 · Cuaderno estático | `feat/moodboard-notes` | ✅ integrada (gate con 3 notas sintéticas) |
 | 5 · Captura móvil sin agente | `feat/moodboard-capture` | ✅ integrada (gate con `watch` real; iPhone real: ver abajo) |
-| 6 · Agente editorial (Ollama) | `feat/moodboard-agent` | pendiente |
+| 6 · Agente editorial (Ollama) | `feat/moodboard-agent` | ✅ integrada sin modelo (guardas + caída a nivel 0 verificadas; golden real: ver abajo) |
 | 7 · Edición desde el móvil | `feat/moodboard-mobile-edit` | pendiente |
 
 ## Requisitos
@@ -154,16 +154,42 @@ Sin red (modo avión) los ficheros se quedan en el iPhone y Möbius Sync los env
 
 Gate (`scripts/bench_capture.py --home /Volumes/EXTERNALSTG/Desarrollo/moodboard-bench/f5`, `watch` real en una raíz aislada): 22-12-2026 · 20 capturas de golpe + 5 reintentos + 3 reentregas + temporales + una captura escribiéndose 25 s → 20 propuestas en 10,6 s, 21 entradas únicas en el libro, 0 conflictos, temporales intactos, la lenta solo tras asentarse → PASS.
 
+## Agente editorial (fase 6)
+
+`notes process` pasa cada captura de nivel 1–2 por un modelo local y **después** por guardas deterministas. Si el modelo no responde, contesta algo fuera del esquema o falla una guarda, la propuesta es la de nivel 0 y `report.json` explica por qué (`agent_issues`). Nunca llega a revisión texto que no haya pasado las guardas, y lo aceptado sigue entrando como `draft`.
+
+- Entrada: texto de nivel 0 (refs ya como ⟦n⟧), nivel, vocabulario de etiquetas y hasta 3 notas publicadas como ejemplo de voz. Sin imágenes ni metadatos. Prompt versionado: `prompts/notes-editor.v1.md`.
+- Salida (`NoteProposal`, esquema estricto): `title`, `body`, `tags_suggested`, `changes`, `doubts`, `sensitive_hint`.
+- Guardas que bloquean: número, URL, ref o dato sensible añadido (también en el título); negaciones distintas; marcadores ⟦n⟧ alterados; estructura nueva en nivel 1; similitud < 0,75 (nivel 1) o < 0,50 (nivel 2). Aviso sin bloqueo: nombre propio nuevo.
+- Caché: `.cache/agent/<sha256>.json` por petición completa (modelo, prompt, entrada, esquema). Reintentar una captura: `rm -r staging/notes/<id>` y `make notes-process`.
+- Nota aceptada con agente: `agent: {model, prompt: notes-editor.v1, level}` en su front matter privado.
+
+```bash
+make ollama-serve                         # Ollama nativo (Metal) en 127.0.0.1:11434, modelos en EXTERNALSTG
+scripts/ollama_local.sh pull <modelo>     # descarga (gratis, ≈ 5–9 GB cada uno)
+make golden MODEL=<modelo>                # golden set → informe en moodboard-bench/golden/review.md
+# fijar el elegido en moodboard.toml: [agent] model = "<modelo>"
+make notes-process LEVEL=2                # nivel por defecto para capturas sin «nivel:»
+make notes-process BACKEND=none           # forzar nivel 0 en esta ejecución
+make ollama-stop
+```
+
+**Backend remoto (opcional, de pago):** solo con `BACKEND=api` en una ejecución concreta, `[agent.api] endpoint` (https, compatible con OpenAI) y `model` en `moodboard.toml`, y la clave en `MOODBOARD_API_KEY` (nunca en el toml ni en git). Las capturas `private: true` nunca se envían: quedan en nivel 0.
+
+Estado del gate: la parte automática está cubierta por tests (salidas manipuladas del golden set detectadas al 100 %; Ollama parado → nivel 0, comprobado también con la CLI real). Faltan la elección de modelo y las 30 capturas reales (ver «Pruebas de Miguel»).
+
 ## Seguridad y privacidad
 
 - nginx `nginx-unprivileged` fijado, `read_only`, sin capabilities, 64 MiB / 0,25 CPU; `public/` montado en solo lectura.
 - Puerto en loopback por defecto; LAN solo con `MOODBOARD_BIND=0.0.0.0`. La preview (`:8081`) siempre en loopback.
 - `originals/`, `capture/`, `staging/`, `public/`, `preview/` y `.cache/` fuera de git. Van a la copia de seguridad (Time Machine) junto con el repo.
 - Syncthing: carpeta de capturas solo con el iPhone y solo por LAN; GUI en loopback; la ingesta no escribe fuera de `capture/` e `inbox/`, y `process` solo en `staging/` (guarda `write_scope`).
+- Agente: Ollama solo en loopback (el cliente rechaza otro host e ignora proxies); el backend `api` exige flag por ejecución y nunca ve capturas `private`; la respuesta se valida y se comprueba antes de tocar `staging/`.
 - Cabeceras `noindex` y `X-Robots-Tag` aunque solo se sirva en local.
 
 ## Pruebas de Miguel
 
+- [ ] **F6 · golden set real:** sustituye/añade en `moodboard/tests/golden/captures/` hasta 30 capturas tuyas **anonimizadas**; `make golden MODEL=…` con cada candidato; en `review.md` marca las que aceptarías (objetivo ≥ 80 %) y comprueba que ninguna aceptada añade un hecho; < 60 s por nota. Fija el ganador en `[agent] model`.
 - [ ] **F5 · captura real:** empareja Möbius Sync, reserva DHCP del iPhone, `syncthing-setup` (dry run → `--apply`), crea el Atajo, y con `make watch` en marcha envía 3 capturas (una con foto, una en modo avión y otra al volver). Deben aparecer en `make notes-review` en < 2 min desde que el iPhone está en la Wi-Fi. Acepta una y rechaza otra.
 - [ ] **F4 · tus 3 primeras notas:** `make notes-new TITLE=…` ×3, escribe, `status: ready`, `make notes-publish ID=…`, `make build`, y revisa `http://127.0.0.1:8080/notes/`. Commit de `notes/` (el hook valida).
 - [ ] **F3 · 2 semanas de uso diario** (en paralelo con las fases 4+): `make watch` en una terminal y alta diaria. Al final decide en DDR-004 si la rejilla sigue en celdas uniformes o pasa a masonry (con fotos muy apaisadas se ven márgenes arriba y abajo de la celda 4:5).

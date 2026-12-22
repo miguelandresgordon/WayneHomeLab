@@ -9,7 +9,7 @@ import sys
 import time
 from pathlib import Path
 
-from mb import __version__, build, capture, checks, images, notes, syncthing
+from mb import __version__, agent, build, capture, checks, images, notes, syncthing
 from mb.config import Config
 
 
@@ -138,7 +138,14 @@ def _cmd_ingest(args: argparse.Namespace, cfg: Config) -> int:
 
 
 def _cmd_process(args: argparse.Namespace, cfg: Config) -> int:
-    res = capture.process(cfg)
+    try:
+        backend, why = agent.backend_from_config(cfg, args.backend)
+        res = capture.process(cfg, backend=backend, level=args.level)
+    except agent.AgentError as exc:
+        print(f"ERROR {exc}", file=sys.stderr)
+        return 1
+    if backend is None:
+        print(f"agent: {why} → level 0")
     for nid in res.proposed:
         print(f"proposal staging/notes/{nid}/")
     for msg in res.skipped:
@@ -241,7 +248,12 @@ def parser() -> argparse.ArgumentParser:
     new.add_argument("--tags", help="comma separated")
     new.set_defaults(func=_cmd_notes_new)
     nt.add_parser("ingest", help="capture/inbox/ → archive + ledger").set_defaults(func=_cmd_ingest)
-    nt.add_parser("process", help="archived captures → proposals in staging/").set_defaults(func=_cmd_process)
+    pr = nt.add_parser("process", help="archived captures → proposals in staging/ (agent + guards)")
+    pr.add_argument("--level", type=int, choices=(0, 1, 2), help="default level for captures without nivel")
+    pr.add_argument(
+        "--backend", choices=("ollama", "none", "api"), help="api: remote, this run only, never for private"
+    )
+    pr.set_defaults(func=_cmd_process)
     rv = nt.add_parser("review", help="list proposals, or diff one")
     rv.add_argument("id", nargs="?")
     rv.set_defaults(func=_cmd_review)
