@@ -11,6 +11,46 @@ const fails = [];
 const num = (v) => (typeof v === "number" ? v : NaN);
 const check = (ok, msg) => { console.log(`${ok ? "ok  " : "FAIL"} ${msg}`); if (!ok) fails.push(msg); };
 
+async function a11yOnly(chrome, url, label) {
+  const { lhr } = await lighthouse(url, { port: chrome.port, output: "json", logLevel: "error", onlyCategories: ["accessibility"] });
+  const score = num(lhr.categories.accessibility?.score);
+  check(score >= T.a11y, `Lighthouse accesibilidad ${label} ${Math.round(score * 100)} ≥ ${T.a11y * 100}`);
+  for (const ref of lhr.categories.accessibility.auditRefs) {
+    if (lhr.audits[ref.id].score === 0) console.log(`     a11y: ${ref.id}`);
+  }
+}
+
+// DDR-002 F4: /notes/ accesible y separado del moodboard (sin JS en /notes/, sin notes.css en /).
+async function notesGate(browser, chrome) {
+  const res = await fetch(new URL("manifest/notes/index.json", BASE)).catch(() => null);
+  const list = res && res.ok ? await res.json() : [];
+  if (!list.length) {
+    console.log("     (sin notas publicadas: se omite el gate de /notes/)");
+    return;
+  }
+  const note = new URL(`notes/${list[0].slug}/`, BASE).href;
+  await a11yOnly(chrome, new URL("notes/", BASE).href, "/notes/");
+  await a11yOnly(chrome, note, `/notes/${list[0].slug}/`);
+  for (const [url, forbidden, label] of [
+    [new URL("notes/", BASE).href, /\.js(\?|$)/, "/notes/ no carga JavaScript"],
+    [note, /\.js(\?|$)/, "la nota no carga JavaScript"],
+    [BASE, /notes\.css|\/notes\//, "/ no carga nada del cuaderno"],
+  ]) {
+    const page = await browser.newPage();
+    const urls = [];
+    page.on("request", (r) => urls.push(r.url()));
+    await page.goto(url, { waitUntil: "networkidle" });
+    const bad = urls.filter((u) => forbidden.test(new URL(u).pathname));
+    check(bad.length === 0, `${label}${bad.length ? `: ${bad.join(", ")}` : ""}`);
+    await page.close();
+  }
+  const page = await browser.newPage({ javaScriptEnabled: false });
+  await page.goto(note);
+  const ok = (await page.locator("article h1").count()) === 1;
+  check(ok, "la nota se lee sin JavaScript");
+  await page.close();
+}
+
 async function runLighthouse() {
   const chrome = await chromeLauncher.launch({
     chromePath: chromium.executablePath(),
@@ -121,8 +161,17 @@ const browser = await chromium.launch({ args: ["--no-sandbox"] });
 try {
   await guarded("móvil", () => behaviour(browser, "móvil", { width: 390, height: 844 }, [2]));
   await guarded("escritorio", () => behaviour(browser, "escritorio", { width: 1440, height: 900 }, [4, 5]));
+  const chrome = await chromeLauncher.launch({
+    chromePath: chromium.executablePath(),
+    chromeFlags: ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage"],
+  });
+  try {
+    await guarded("notas", () => notesGate(browser, chrome));
+  } finally {
+    await chrome.kill();
+  }
 } finally {
   await browser.close();
 }
-console.log(`GATE F2: ${fails.length ? "FAIL" : "PASS"}`);
+console.log(`GATE: ${fails.length ? "FAIL" : "PASS"}`);
 process.exit(fails.length ? 1 : 0);

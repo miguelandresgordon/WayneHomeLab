@@ -34,6 +34,10 @@ EXT_CANONICAL = {".jpeg": ".jpg", ".heif": ".heic"}
 _SRGB = ImageCms.createProfile("sRGB")
 
 
+class ReferencedError(Exception):
+    """The image is linked from one or more notes."""
+
+
 @dataclass
 class AddResult:
     added: list[str] = field(default_factory=list)
@@ -228,8 +232,17 @@ def rebuild(cfg: Config) -> int:
     return len(items)
 
 
-def remove(cfg: Config, image_id: str) -> Item:
-    """Retire an image: original to ``trash/`` (never deleted), derivatives unpublished."""
+def remove(cfg: Config, image_id: str, force: bool = False) -> Item:
+    """Retire an image: original to ``trash/`` (never deleted), derivatives unpublished.
+
+    Refused while a note references it (``force=True`` overrides; ``check`` will then flag the
+    broken ref, which blocks the build if the note is published).
+    """
+    from mb import notes
+
+    referencing = [n.meta.id for n in notes.load_notes(cfg)[0] if image_id in n.meta.refs]
+    if referencing and not force:
+        raise ReferencedError(f"{image_id} is referenced by {', '.join(referencing)} (use --force)")
     with locked(cfg):
         items = load_items(cfg)
         try:

@@ -43,6 +43,16 @@ def render(items: list[Item], page_size: int) -> dict[str, bytes]:
     return files
 
 
-def publish(cfg: Config, out: Path | None = None, items: list[Item] | None = None) -> Path:
+def publish(
+    cfg: Config,
+    out: Path | None = None,
+    items: list[Item] | None = None,
+    published_notes: list | None = None,
+) -> Path:
+    from mb import notes, notes_site
+
     items = load_items(cfg) if items is None else items
-    return publish_tree(out or cfg.public, "manifest", render(items, int(cfg.images["page_size"])))
+    if published_notes is None:  # image commands: reuse whatever notes are valid and published
+        published_notes = [n for n in notes.load_notes(cfg)[0] if n.meta.status == "published"]
+    files = render(items, int(cfg.images["page_size"])) | notes_site.manifest_files(published_notes)
+    return publish_tree(out or cfg.public, "manifest", files)

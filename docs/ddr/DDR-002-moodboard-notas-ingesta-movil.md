@@ -581,5 +581,8 @@ Revisión de arquitectura previa a la implementación (22 dic 2026). Lo que sigu
 | 12 | `markdown-it-py` con `html=False` y `validateLink` que solo admite `http(s)` y rutas internas; Jinja2 con `autoescape=True` | Ningún HTML de una captura llega al sitio |
 | 13 | DDR-001 renumerado: la comparativa de rejilla es DDR-004 | Ya indicado en la nota de numeración |
 | 14 | Fase 3 (2 semanas de uso) en paralelo con la fase 4: su puerta solo cierra DDR-004 | Decisión de @Miguel; las notas no dependen de la rejilla |
+| 15 | Front matter con PyYAML y serializador propio (orden fijo de campos, listas en flujo) en vez de `python-frontmatter` | Ficheros byte a byte estables entre ediciones; una dependencia menos |
+| 16 | `refs` admite 8–12 hex (no solo 8) | DDR-001 amplía el `id` de imagen a 10 hex si dos originales colisionan en el prefijo |
+| 17 | El manifest de notas vive dentro de la misma generación que el de imágenes (`manifest/notes/`), así que `images add` lo conserva | Un único symlink `manifest` atómico |
 
 Ramas: una por fase (`feat/moodboard-skeleton`, `-pipeline`, `-frontend`, `-notes`, `-capture`, `-agent`, `-mobile-edit`), desde `develop`, integradas con `merge --no-ff` cuando pasa su puerta. Runbook: [docs/moodboard.md](../moodboard.md).

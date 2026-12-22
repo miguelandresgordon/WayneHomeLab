@@ -1,0 +1,29 @@
+/* Cuaderno (DDR-002): sobrio, legible, sin fuentes externas ni JavaScript. */
+:root {
+  color-scheme: light dark;
+  --bg: #fdfdfc; --fg: #1d1d1b; --muted: #5c5c57; --link: #1f4f99; --rule: #e4e4df;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #151514; --fg: #ececea; --muted: #a9a9a3; --link: #9cc0ff; --rule: #2c2c2a; }
+}
+* { box-sizing: border-box; }
+html { background: var(--bg); color: var(--fg); }
+body {
+  margin: 0 auto; padding: 2rem 1.25rem 4rem; max-width: 65ch;
+  font: 1.0625rem/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+a { color: var(--link); text-underline-offset: .15em; }
+a:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+header.site { margin-bottom: 2.5rem; font-size: .95rem; }
+header.site a { color: var(--muted); text-decoration: none; }
+h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 .5rem; }
+.meta, time, .tags { color: var(--muted); font-size: .9rem; }
+.meta a, .tags a { color: var(--muted); margin-left: .5rem; }
+ol.notes { list-style: none; padding: 0; margin: 0; }
+ol.notes li { padding: .75rem 0; border-bottom: 1px solid var(--rule); display: flex; flex-wrap: wrap; gap: .25rem .75rem; align-items: baseline; }
+ol.notes li > a { font-weight: 600; text-decoration: none; }
+ol.notes li > a:hover { text-decoration: underline; }
+.body { margin-top: 1.5rem; }
+sup.ref a { text-decoration: none; padding: 0 .1em; }
+figure { margin: 2rem 0; }
+figure img { display: block; width: 100%; height: auto; }

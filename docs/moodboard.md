@@ -14,7 +14,7 @@ Decisiones: [DDR-001](ddr/DDR-001-moodboard-infinito.md) · [DDR-002](ddr/DDR-00
 | 1 · Pipeline de imágenes | `feat/moodboard-pipeline` | ✅ integrada (gate sintético; fotos reales: ver abajo) |
 | 2 · Frontend | `feat/moodboard-frontend` | ✅ integrada (gate 60 y 5.000 imágenes) |
 | 3 · Uso diario (2 semanas, en paralelo) | — | pendiente (Miguel) |
-| 4 · Cuaderno estático | `feat/moodboard-notes` | pendiente |
+| 4 · Cuaderno estático | `feat/moodboard-notes` | ✅ integrada (gate con 3 notas sintéticas) |
 | 5 · Captura móvil sin agente | `feat/moodboard-capture` | pendiente |
 | 6 · Agente editorial (Ollama) | `feat/moodboard-agent` | pendiente |
 | 7 · Edición desde el móvil | `feat/moodboard-mobile-edit` | pendiente |
@@ -77,6 +77,26 @@ scripts/perf_gate.sh <home>/public [n_esperado]
 
 El dataset sintético se genera fuera del repo: `scripts/bench_pipeline.py --home /Volumes/EXTERNALSTG/Desarrollo/moodboard-bench/f2-5000 -n 5000 --size 640x800 --no-rebuild` (~8,5 min).
 
+## Cuaderno `/notes/` (fase 4)
+
+Fuente de verdad: `moodboard/notes/<id>.md` (Markdown + front matter, en git). Estados: `draft` → `ready` (a mano) → `published` (solo con `notes-publish`) → `draft` (`notes-unpublish`).
+
+```bash
+make notes-new TITLE="Luz de invierno" TAGS="luz,interiores"   # crea notes/n-xxxxxxxx.md (draft)
+# editar en VS Code: cuerpo, refs: [a1b2c3d4], ⟦1⟧ en el texto para enlazar la 1.ª ref; status: ready
+make notes-publish ID=n-xxxxxxxx    # valida: ready, no private, refs existen, sin datos sensibles
+make build                          # site + manifest + /notes/ (bloquea si una nota publicada es inválida)
+git add notes && git commit         # el hook de pre-commit ejecuta make check
+```
+
+- Público solo `slug`, `date`, `title`, `tags`, `refs`; `source`, `agent`, `private` y `allow` nunca salen.
+- Escáner de datos sensibles (email, teléfono, IBAN, DNI/NIE, dirección con número, matrícula); `allow: [email]` en la nota suprime un aviso intencionado.
+- Markdown sin HTML crudo; solo enlaces `http(s)` e internos; sin imágenes externas: solo las del moodboard vía `refs`.
+- `/notes/` no carga JavaScript; `/` no carga nada del cuaderno. Un slug publicado no puede cambiar (se compara con `HEAD`).
+- `make images remove` se niega si una nota referencia la imagen (`--force` para forzarlo).
+
+Gate (`scripts/perf_gate.sh`, mismo comando): 22-12-2026 con 3 notas → a11y 100 en `/notes/` y en una nota, sin JS, `/` sin cambios (LCP 979 ms) → PASS.
+
 ## Seguridad y privacidad
 
 - nginx `nginx-unprivileged` fijado, `read_only`, sin capabilities, 64 MiB / 0,25 CPU; `public/` montado en solo lectura.
@@ -86,6 +106,7 @@ El dataset sintético se genera fuera del repo: `scripts/bench_pipeline.py --hom
 
 ## Pruebas de Miguel
 
+- [ ] **F4 · tus 3 primeras notas:** `make notes-new TITLE=…` ×3, escribe, `status: ready`, `make notes-publish ID=…`, `make build`, y revisa `http://127.0.0.1:8080/notes/`. Commit de `notes/` (el hook valida).
 - [ ] **F3 · 2 semanas de uso diario** (en paralelo con las fases 4+): `make watch` en una terminal y alta diaria. Al final decide en DDR-004 si la rejilla sigue en celdas uniformes o pasa a masonry (con fotos muy apaisadas se ven márgenes arriba y abajo de la celda 4:5).
 - [ ] **F2 · Lighthouse en tu Chrome** sobre `http://127.0.0.1:8080` con tus fotos (el gate usa Chromium en Docker con datos sintéticos).
 - [ ] **F1 · 20 fotos reales:** suelta 20 fotos tuyas (mezcla iPhone HEIC y descargas) en `moodboard/inbox/`, ejecuta `make add` cronometrando desde que las arrastras hasta que aparecen en `http://127.0.0.1:8080` (objetivo: < 1 min). Después `make check` debe decir `OK`.
