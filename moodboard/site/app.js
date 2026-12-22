@@ -123,9 +123,23 @@ document.addEventListener("keydown", async (e) => {
   }
 });
 
+// Enlace profundo: /#<id> abre esa imagen en el visor («ver en el moodboard» desde una nota).
+async function openFromHash() {
+  const id = decodeURIComponent(location.hash.slice(1));
+  if (!/^[0-9a-f]{8,12}$/.test(id)) return;
+  let i = items.findIndex((it) => it.id === id);
+  while ((i < 0 || i >= rendered) && !done()) {
+    await render();
+    i = items.findIndex((it) => it.id === id);
+  }
+  if (i >= 0 && i < rendered) show(i);
+}
+
 const index = await getJSON("manifest/index.json");
 pages = index.pages;
 document.body.append(box);
 grid.after(sentinel);
 await render();
 observer.observe(sentinel);
+window.addEventListener("hashchange", openFromHash);
+await openFromHash();

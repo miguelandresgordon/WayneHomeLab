@@ -1,10 +1,11 @@
 # Moodboard (DDR-001/002). Todo corre en el venv del proyecto (uv), nunca con pip del sistema.
 PY := .venv/bin/python tools/moodboard.py
 
-.PHONY: golden ollama-serve ollama-stop setup up down build check test lint add rebuild remove watch notes notes-ingest notes-process notes-review notes-accept notes-reject notes-new notes-publish notes-unpublish
+.PHONY: preview golden ollama-serve ollama-stop setup up down build check test lint add rebuild remove watch notes notes-ingest notes-process notes-review notes-accept notes-reject notes-new notes-publish notes-unpublish
 
 setup:   ; uv sync --locked && git config core.hooksPath .githooks
 up:      ; docker compose up -d
+preview: ; $(PY) build --preview && docker compose --profile preview up -d
 down:    ; docker compose down
 build:   ; $(PY) build
 check:   ; $(PY) check

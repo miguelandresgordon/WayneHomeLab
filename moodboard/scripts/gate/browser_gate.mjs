@@ -153,6 +153,19 @@ async function behaviour(browser, name, viewport, expectCols) {
   await ctx.close();
 }
 
+// F7: /#<id> abre el visor en esa imagen aunque esté más allá de la primera tanda.
+async function deepLink(browser) {
+  const index = await (await fetch(new URL("manifest/index.json", BASE))).json();
+  const last = await (await fetch(new URL(`manifest/${index.pages.at(-1)}`, BASE))).json();
+  const target = last.at(-1);
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await page.goto(new URL(`#${target.id}`, BASE).href, { waitUntil: "networkidle" });
+  await page.waitForFunction(() => document.querySelector("dialog.lightbox")?.open, null, { timeout: 15000 });
+  const src = await page.locator("dialog.lightbox img").getAttribute("src");
+  check(src === target.src.lg, `/#${target.id} abre el visor en esa imagen (${index.pages.length} página/s)`);
+  await page.close();
+}
+
 const guarded = async (label, fn) => {
   try { await fn(); } catch (e) { check(false, `${label}: ${e.message.split("\n")[0]}`); }
 };
@@ -161,6 +174,7 @@ const browser = await chromium.launch({ args: ["--no-sandbox"] });
 try {
   await guarded("móvil", () => behaviour(browser, "móvil", { width: 390, height: 844 }, [2]));
   await guarded("escritorio", () => behaviour(browser, "escritorio", { width: 1440, height: 900 }, [4, 5]));
+  await guarded("enlace profundo", () => deepLink(browser));
   const chrome = await chromeLauncher.launch({
     chromePath: chromium.executablePath(),
     chromeFlags: ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage"],

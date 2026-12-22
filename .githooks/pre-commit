@@ -23,4 +23,5 @@ fi
 
 printf 'pre-commit: moodboard check (cambios en notes/ o data/)\n' >&2
 cd "$mb"
-"$py" tools/moodboard.py check
+# check THIS checkout's data, never a MOODBOARD_HOME exported in the shell (bench, tests…)
+MOODBOARD_HOME="$mb" "$py" tools/moodboard.py check

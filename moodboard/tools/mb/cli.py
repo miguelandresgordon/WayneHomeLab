@@ -15,12 +15,15 @@ from mb.config import Config
 
 def _cmd_build(args: argparse.Namespace, cfg: Config) -> int:
     try:
-        changed = build.run(cfg)
+        changed = build.run(cfg, preview=args.preview)
     except build.BuildError as exc:
         for line in str(exc).splitlines():
             print(f"ERROR {line}", file=sys.stderr)
         print("build: blocked, nothing published")
         return 1
+    if args.preview:
+        print(f"build: {changed} file(s) updated in {cfg.preview} (published + ready; 127.0.0.1:8081)")
+        return 0
     print(f"build: {changed} file(s) updated in {cfg.public}")
     return _cmd_check(args, cfg)
 
@@ -221,9 +224,9 @@ def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="moodboard", description=__doc__)
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(dest="command", required=True)
-    sub.add_parser("build", help="publish site/ and the manifest into public/, then check").set_defaults(
-        func=_cmd_build
-    )
+    bd = sub.add_parser("build", help="publish site/ and the manifest into public/, then check")
+    bd.add_argument("--preview", action="store_true", help="preview/ with ready notes too (127.0.0.1:8081)")
+    bd.set_defaults(func=_cmd_build)
     sub.add_parser("check", help="validate data/, originals/ and public/").set_defaults(func=_cmd_check)
 
     img = sub.add_parser("images", help="DDR-001 image pipeline").add_subparsers(

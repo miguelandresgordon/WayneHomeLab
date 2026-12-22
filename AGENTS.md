@@ -316,5 +316,6 @@ WayneHomeLab/
 - [x] Job Finder fase 4 (spike Safari): MV3 + inventario/fill seguro + Xcode macOS/iOS compilado; validado manualmente en Safari (DOM + gate `input[type=file]`).
 - [x] Job Finder fase 5 (inventario genérico): grupos de radios, leyenda de fieldset, `select multiple`, shadow DOM abierto e iframes del mismo origen; fixture avanzada + tests Node.
 - [x] Job Finder fases 6–7: tokens de extensión, `FormSession`, API `analyze`/`fill-result`, popup de revisión, never-fill de servidor y skip multipágina. Sigue en este repo (no extraer hasta F8 real o F14).
-- [ ] Moodboard (DDR-001/002) en `moodboard/`: fases 0–7, una rama `feat/moodboard-*` por fase — [docs/moodboard.md](docs/moodboard.md). Local en el Mac; sin despliegue (DDR-003).
+- [x] Moodboard (DDR-001/002) en `moodboard/`: fases 0–2 y 4–7 integradas en `develop` (una rama `feat/moodboard-*` por fase) — [docs/moodboard.md](docs/moodboard.md). Local en el Mac; sin despliegue (DDR-003).
+- [ ] Moodboard: pruebas de Miguel (F3 2 semanas de uso → DDR-004; golden set real + modelo Ollama en `[agent] model`; captura/edición desde el iPhone) — checklist en [docs/moodboard.md](docs/moodboard.md)
 - [ ] Job Finder fase 8: prueba real LinkedIn → ATS (checklist en [docs/job-finder.md](docs/job-finder.md)). No Docker en el host Proxmox hasta probe de RAM. No tocar Caddy/Pi-hole en fases 1–8.

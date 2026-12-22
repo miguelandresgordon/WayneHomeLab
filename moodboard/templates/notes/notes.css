@@ -27,3 +27,5 @@ ol.notes li > a:hover { text-decoration: underline; }
 sup.ref a { text-decoration: none; padding: 0 .1em; }
 figure { margin: 2rem 0; }
 figure img { display: block; width: 100%; height: auto; }
+figcaption { margin-top: .4rem; font-size: .85rem; }
+figcaption a { color: var(--muted); }
