@@ -1,0 +1,15 @@
+{% if notes %}
+    <ol class="notes" reversed>
+{% for n in notes %}
+      <li>
+        <a href="{{ notes_root }}{{ n.meta.slug }}/">{{ n.meta.title }}</a>
+        <time datetime="{{ n.meta.date.isoformat() }}">{{ n.meta.date | human_date }}</time>
+{% if n.meta.tags %}
+        <span class="tags">{% for t in n.meta.tags %}<a href="{{ notes_root }}tags/{{ t }}/">#{{ t }}</a>{% if not loop.last %} {% endif %}{% endfor %}</span>
+{% endif %}
+      </li>
+{% endfor %}
+    </ol>
+{% else %}
+    <p>Aún no hay notas.</p>
+{% endif %}

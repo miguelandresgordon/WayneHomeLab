@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block title %}#{{ tag }} · Cuaderno{% endblock %}
+{% block main %}
+    <h1>#{{ tag }}</h1>
+{% include "_list.html" %}
+{% endblock %}

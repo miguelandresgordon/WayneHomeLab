@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}{{ note.meta.title }} · Cuaderno{% endblock %}
+{% block main %}
+    <article>
+      <h1>{{ note.meta.title }}</h1>
+      <p class="meta">
+        <time datetime="{{ note.meta.date.isoformat() }}">{{ note.meta.date | human_date }}</time>
+{% for t in note.meta.tags %}
+        <a href="{{ notes_root }}tags/{{ t }}/">#{{ t }}</a>
+{% endfor %}
+      </p>
+      <div class="body">
+{{ body }}
+      </div>
+{% for f in figures %}
+      <figure id="img-{{ f.id }}">
+        <a href="{{ f.lg }}" aria-label="ampliar imagen {{ f.n }}"><img src="{{ f.src }}" srcset="{{ f.srcset }}" sizes="(min-width: 760px) 65ch, 100vw" width="{{ f.w }}" height="{{ f.h }}" alt="" loading="lazy" decoding="async" style="background-color: {{ f.color }}"></a>
+      </figure>
+{% endfor %}
+    </article>
+{% endblock %}

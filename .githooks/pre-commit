@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# pre-commit — despachador del repo (core.hooksPath=.githooks, activado por `make setup` en moodboard/).
+#
+# core.hooksPath afecta a todo el repositorio: este hook solo actúa cuando el commit toca
+# moodboard/notes/ o moodboard/data/, y entonces exige `moodboard check` (DDR-002).
+# En ramas sin moodboard/ o con cualquier otro cambio, no hace nada.
+set -euo pipefail
+
+root="$(git rev-parse --show-toplevel)"
+mb="$root/moodboard"
+
+[[ -d "$mb" ]] || exit 0
+
+if ! git diff --cached --name-only --diff-filter=ACMRD | grep -qE '^moodboard/(notes|data)/'; then
+  exit 0
+fi
+
+py="$mb/.venv/bin/python"
+if [[ ! -x "$py" ]]; then
+  printf 'pre-commit: moodboard/.venv no existe (cd moodboard && make setup)\n' >&2
+  exit 1
+fi
+
+printf 'pre-commit: moodboard check (cambios en notes/ o data/)\n' >&2
+cd "$mb"
+"$py" tools/moodboard.py check

@@ -84,10 +84,15 @@ class Config:
     def staging(self) -> Path:
         return self.home / "staging"
 
+    def _code_dir(self, name: str) -> Path:
+        """Templates and prompts are versioned code: a data home without them uses the project's."""
+        own = self.home / name
+        return own if own.is_dir() else PROJECT_ROOT / name
+
     @property
     def templates(self) -> Path:
-        return self.home / "templates"
+        return self._code_dir("templates")
 
     @property
     def prompts(self) -> Path:
-        return self.home / "prompts"
+        return self._code_dir("prompts")

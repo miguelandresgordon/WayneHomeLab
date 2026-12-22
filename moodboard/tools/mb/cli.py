@@ -6,22 +6,57 @@ import argparse
 import sys
 import time
 
-from mb import __version__, build, checks, images
+from mb import __version__, build, checks, images, notes
 from mb.config import Config
 
 
 def _cmd_build(args: argparse.Namespace, cfg: Config) -> int:
-    changed = build.run(cfg)
+    try:
+        changed = build.run(cfg)
+    except build.BuildError as exc:
+        for line in str(exc).splitlines():
+            print(f"ERROR {line}", file=sys.stderr)
+        print("build: blocked, nothing published")
+        return 1
     print(f"build: {changed} file(s) updated in {cfg.public}")
     return _cmd_check(args, cfg)
 
 
 def _cmd_check(args: argparse.Namespace, cfg: Config) -> int:
-    errors = checks.run(cfg)
-    for e in errors:
+    rep = checks.report(cfg)
+    for w in rep.warnings:
+        print(f"WARN {w}")
+    for e in rep.errors:
         print(f"ERROR {e}", file=sys.stderr)
-    print(f"check: {'OK' if not errors else f'{len(errors)} error(s)'}")
-    return 1 if errors else 0
+    print(f"check: {'OK' if not rep.errors else f'{len(rep.errors)} error(s)'}")
+    return 1 if rep.errors else 0
+
+
+def _cmd_notes_new(args: argparse.Namespace, cfg: Config) -> int:
+    tags = [t.strip() for t in (args.tags or "").split(",") if t.strip()]
+    note = notes.new_note(cfg, args.title, tags=tags)
+    print(f"created notes/{note.meta.id}.md (slug {note.meta.slug}, draft)")
+    return 0
+
+
+def _cmd_notes_publish(args: argparse.Namespace, cfg: Config) -> int:
+    try:
+        note = notes.publish(cfg, args.id)
+    except notes.NoteError as exc:
+        print(f"ERROR {exc}", file=sys.stderr)
+        return 1
+    print(f"published {note.meta.id} → /notes/{note.meta.slug}/ (run make build)")
+    return 0
+
+
+def _cmd_notes_unpublish(args: argparse.Namespace, cfg: Config) -> int:
+    try:
+        note = notes.unpublish(cfg, args.id)
+    except notes.NoteError as exc:
+        print(f"ERROR {exc}", file=sys.stderr)
+        return 1
+    print(f"unpublished {note.meta.id} (draft; run make build)")
+    return 0
 
 
 def _report(res: images.AddResult) -> None:
@@ -53,9 +88,12 @@ def _cmd_rebuild(args: argparse.Namespace, cfg: Config) -> int:
 
 def _cmd_remove(args: argparse.Namespace, cfg: Config) -> int:
     try:
-        victim = images.remove(cfg, args.id)
+        victim = images.remove(cfg, args.id, force=args.force)
     except KeyError:
         print(f"ERROR unknown id {args.id}", file=sys.stderr)
+        return 1
+    except images.ReferencedError as exc:
+        print(f"ERROR {exc}", file=sys.stderr)
         return 1
     print(f"removed {victim['id']} (original moved to trash/)")
     return 0
@@ -113,8 +151,22 @@ def parser() -> argparse.ArgumentParser:
     )
     rm = img.add_parser("remove", help="retire an image (original → trash/)")
     rm.add_argument("id")
+    rm.add_argument("--force", action="store_true", help="remove even if notes reference it")
     rm.set_defaults(func=_cmd_remove)
     img.add_parser("watch", help="add new files as they settle in inbox/").set_defaults(func=_cmd_watch)
+
+    nt = sub.add_parser("notes", help="DDR-002 notebook").add_subparsers(dest="notes_cmd", required=True)
+    new = nt.add_parser("new", help="create a hand-written draft in notes/")
+    new.add_argument("--title", required=True)
+    new.add_argument("--tags", help="comma separated")
+    new.set_defaults(func=_cmd_notes_new)
+    for name, func, help_ in (
+        ("publish", _cmd_notes_publish, "ready → published (validates first)"),
+        ("unpublish", _cmd_notes_unpublish, "published → draft"),
+    ):
+        sp = nt.add_parser(name, help=help_)
+        sp.add_argument("id")
+        sp.set_defaults(func=func)
     return p
 
 

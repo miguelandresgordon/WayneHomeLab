@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>{% block title %}Cuaderno{% endblock %}</title>
+  <link rel="stylesheet" href="{{ notes_root }}notes.css">
+</head>
+<body>
+  <header class="site"><a href="{{ notes_root }}">Cuaderno</a></header>
+  <main>
+{% block main %}{% endblock %}
+  </main>
+</body>
+</html>

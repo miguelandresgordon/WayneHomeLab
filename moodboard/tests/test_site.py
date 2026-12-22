@@ -98,4 +98,4 @@ def test_accessibility_basics() -> None:
     assert "prefers-reduced-motion" in css
     assert ":focus-visible" in css
     js = _js()
-    assert "tabIndex" in js or "tabindex" in js or "<a" in js or "createElement(\"a\")" in js
+    assert "tabIndex" in js or "tabindex" in js or "<a" in js or 'createElement("a")' in js
