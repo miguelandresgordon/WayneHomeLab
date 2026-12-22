@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Moodboard infinito + cuaderno de notas (DDR-001 / DDR-002). Sitio estático generado en local."
 requires-python = ">=3.12"
 dependencies = [
+    "httpx>=0.28,<1",
     "imagehash>=4.3,<5",
     "jinja2>=3.1,<4",
     "markdown-it-py>=3,<5",
@@ -11,7 +12,6 @@ dependencies = [
     "pillow-heif>=1,<2",
     "pydantic>=2.9,<3",
     "pyyaml>=6,<7",
-    "watchdog>=6,<7",
 ]
 
 [dependency-groups]

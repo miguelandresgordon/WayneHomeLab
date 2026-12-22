@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import shutil
+import subprocess
 import sys
 import time
+from pathlib import Path
 
-from mb import __version__, build, checks, images, notes
+from mb import __version__, build, capture, checks, images, notes, syncthing
 from mb.config import Config
 
 
@@ -99,37 +102,111 @@ def _cmd_remove(args: argparse.Namespace, cfg: Config) -> int:
     return 0
 
 
-def _cmd_watch(args: argparse.Namespace, cfg: Config) -> int:
-    from watchdog.events import FileSystemEventHandler
-    from watchdog.observers import Observer
-
+def _watch(cfg: Config, do_images: bool, do_capture: bool, interval: float = 2.0) -> int:
+    """Polling loop (cheap, and robust to Syncthing's temp-file dance): images and/or captures."""
     settle = float(cfg.images["watch_settle_seconds"])
-    dirty = {"inbox": True}
-
-    class Handler(FileSystemEventHandler):
-        def on_any_event(self, event) -> None:  # noqa: ANN001 - watchdog API
-            dirty["inbox"] = True
-
-    cfg.inbox.mkdir(parents=True, exist_ok=True)
-    observer = Observer()
-    observer.schedule(Handler(), str(cfg.inbox), recursive=False)
-    observer.start()
-    print(f"watch: {cfg.inbox} (Ctrl+C to stop)")
+    print(f"watch: {'inbox/ ' if do_images else ''}{'capture/inbox/' if do_capture else ''} (Ctrl+C to stop)")
     try:
         while True:
-            time.sleep(1)
-            if not dirty["inbox"]:
-                continue
-            pending = images.candidates(cfg.inbox)
-            ready = images.ready_files(cfg.inbox, settle)
-            dirty["inbox"] = len(ready) < len(pending)  # keep polling until the rest settles
-            if ready:
-                _report(images.add(cfg, files=ready))
+            if do_capture:
+                ing = capture.ingest(cfg)
+                for cid in ing.ingested:
+                    print(f"ingested {cid}")
+                for nid in capture.process(cfg).proposed:
+                    print(f"proposal staging/notes/{nid}/ (make notes-review ID={nid})")
+            if do_images and cfg.inbox.is_dir():
+                ready = images.ready_files(cfg.inbox, settle)
+                if ready:
+                    _report(images.add(cfg, files=ready))
+            time.sleep(interval)
     except KeyboardInterrupt:
-        pass
-    finally:
-        observer.stop()
-        observer.join()
+        return 0
+
+
+def _cmd_watch(args: argparse.Namespace, cfg: Config) -> int:
+    return _watch(cfg, do_images=True, do_capture=args.command == "watch")
+
+
+def _cmd_ingest(args: argparse.Namespace, cfg: Config) -> int:
+    res = capture.ingest(cfg)
+    for cid in res.ingested:
+        print(f"ingested {cid}")
+    for key in res.duplicates:
+        print(f"WARN duplicate capture discarded: {key}")
+    print(f"ingest: {len(res.ingested)} ingested, {len(res.duplicates)} duplicate(s)")
+    return 0
+
+
+def _cmd_process(args: argparse.Namespace, cfg: Config) -> int:
+    res = capture.process(cfg)
+    for nid in res.proposed:
+        print(f"proposal staging/notes/{nid}/")
+    for msg in res.skipped:
+        print(f"WARN skipped {msg}")
+    print(f"process: {len(res.proposed)} proposal(s)")
+    return 0
+
+
+def _cmd_review(args: argparse.Namespace, cfg: Config) -> int:
+    if args.id:
+        d = cfg.staging / "notes" / args.id
+        if not (d / "proposal.md").is_file():
+            print(f"ERROR no proposal {args.id}", file=sys.stderr)
+            return 1
+        if shutil.which("code") and sys.stdout.isatty():
+            subprocess.run(["code", "--diff", str(d / "raw.md"), str(d / "proposal.md")], check=False)
+        else:
+            print((d / "diff.patch").read_text(encoding="utf-8"))
+        return 0
+    rows = capture.review(cfg)
+    for r in rows:
+        print(f"{r['id']}  {r['title']}  ({r['source']})")
+        for w in r["warnings"]:
+            print(f"    · {w}")
+    print(f"review: {len(rows)} proposal(s) pending")
+    return 0
+
+
+def _cmd_accept(args: argparse.Namespace, cfg: Config) -> int:
+    try:
+        note = capture.accept(cfg, args.id)
+    except notes.NoteError as exc:
+        print(f"ERROR {exc}", file=sys.stderr)
+        return 1
+    print(f"accepted → notes/{note.meta.id}.md (draft)")
+    return 0
+
+
+def _cmd_reject(args: argparse.Namespace, cfg: Config) -> int:
+    try:
+        dest = capture.reject(cfg, args.id)
+    except notes.NoteError as exc:
+        print(f"ERROR {exc}", file=sys.stderr)
+        return 1
+    print(f"rejected → {dest.relative_to(cfg.home)}")
+    return 0
+
+
+def _cmd_syncthing(args: argparse.Namespace, cfg: Config) -> int:
+    folder = (cfg.capture / "inbox").resolve()
+    try:
+        api = syncthing.HttpAPI(*syncthing.local_gui(Path(args.config)))
+        p = syncthing.plan(api, folder, args.phone_id, args.lan_ip, force_pin=args.force_pin)
+    except (syncthing.SetupError, OSError) as exc:
+        print(f"ERROR {exc}", file=sys.stderr)
+        return 1
+    for w in p.warnings:
+        print(f"WARN {w}")
+    for a in p.actions:
+        print(f"{'APPLY' if args.apply else 'PLAN '} {a.kind} {a.method} {a.path}")
+    if not p.actions:
+        print("syncthing: nothing to do")
+    elif args.apply:
+        folder.mkdir(parents=True, exist_ok=True)
+        syncthing.apply(api, p)
+        print("syncthing: applied")
+    else:
+        print("syncthing: dry run (add --apply)")
     return 0
 
 
@@ -154,19 +231,36 @@ def parser() -> argparse.ArgumentParser:
     rm.add_argument("--force", action="store_true", help="remove even if notes reference it")
     rm.set_defaults(func=_cmd_remove)
     img.add_parser("watch", help="add new files as they settle in inbox/").set_defaults(func=_cmd_watch)
+    sub.add_parser("watch", help="images inbox/ + capture/inbox/ (ingest + process)").set_defaults(
+        func=_cmd_watch
+    )
 
     nt = sub.add_parser("notes", help="DDR-002 notebook").add_subparsers(dest="notes_cmd", required=True)
     new = nt.add_parser("new", help="create a hand-written draft in notes/")
     new.add_argument("--title", required=True)
     new.add_argument("--tags", help="comma separated")
     new.set_defaults(func=_cmd_notes_new)
+    nt.add_parser("ingest", help="capture/inbox/ → archive + ledger").set_defaults(func=_cmd_ingest)
+    nt.add_parser("process", help="archived captures → proposals in staging/").set_defaults(func=_cmd_process)
+    rv = nt.add_parser("review", help="list proposals, or diff one")
+    rv.add_argument("id", nargs="?")
+    rv.set_defaults(func=_cmd_review)
     for name, func, help_ in (
         ("publish", _cmd_notes_publish, "ready → published (validates first)"),
         ("unpublish", _cmd_notes_unpublish, "published → draft"),
+        ("accept", _cmd_accept, "proposal → notes/<id>.md as draft"),
+        ("reject", _cmd_reject, "proposal → staging/notes/_rejected/"),
     ):
         sp = nt.add_parser(name, help=help_)
         sp.add_argument("id")
         sp.set_defaults(func=func)
+    st = sub.add_parser("syncthing-setup", help="create the capture folder in the local Syncthing (dry run)")
+    st.add_argument("--phone-id", required=True)
+    st.add_argument("--lan-ip", required=True, help="phone's reserved LAN IP")
+    st.add_argument("--config", default=str(syncthing.DEFAULT_CONFIG))
+    st.add_argument("--force-pin", action="store_true")
+    st.add_argument("--apply", action="store_true")
+    st.set_defaults(func=_cmd_syncthing)
     return p
 
 

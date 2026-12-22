@@ -17,6 +17,10 @@ IMAGE_DEFAULTS: dict[str, Any] = {
     "near_duplicate_distance": 6,
     "watch_settle_seconds": 3,
 }
+CAPTURE_DEFAULTS: dict[str, Any] = {
+    "settle_seconds": 10,  # a group is ingested once its newest file is this old (Syncthing may still write)
+    "default_level": 1,
+}
 
 
 @dataclass(frozen=True)
@@ -37,6 +41,10 @@ class Config:
     @property
     def images(self) -> dict[str, Any]:
         return self.section("images", IMAGE_DEFAULTS)
+
+    @property
+    def capture_opts(self) -> dict[str, Any]:
+        return self.section("capture", CAPTURE_DEFAULTS)
 
     # --- DDR-001 (images) -------------------------------------------------
     @property

@@ -175,6 +175,11 @@ def check_notes(cfg: Config) -> Report:
         if {e.get("slug") for e in entries} != pub_slugs:
             rep.errors.append("manifest/notes/index.json out of sync with notes/ (run make build)")
 
+    conflicts = (
+        sorted((cfg.capture / "inbox").glob("*sync-conflict*")) if (cfg.capture / "inbox").is_dir() else []
+    )
+    rep.warnings += [f"Syncthing sync-conflict file in capture/inbox: {p.name}" for p in conflicts]
+
     stale = cfg.staging / "notes"
     if stale.is_dir():
         cutoff = time.time() - 14 * 86400
