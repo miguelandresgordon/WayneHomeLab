@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from mb import manifest
 from mb.config import Config
 from mb.fsutil import atomic_write_bytes, tree_hash
 
@@ -24,4 +25,6 @@ def _publish_site(cfg: Config, out: Path) -> int:
 def run(cfg: Config, out: Path | None = None) -> int:
     out = out or cfg.public
     out.mkdir(parents=True, exist_ok=True)
-    return _publish_site(cfg, out)
+    changed = _publish_site(cfg, out)
+    manifest.publish(cfg, out)  # content-addressed: a no-op when nothing changed
+    return changed

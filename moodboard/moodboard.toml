@@ -1,7 +1,8 @@
 # Moodboard — configuración versionada (sin secretos). Rutas relativas a moodboard/.
 
 [images]
-widths = [480, 960, 1600] # derivados WebP; nunca se amplía
+widths = [480, 960, 1600] # derivados WebP (sm, md, lg); nunca se amplía
 webp_quality = 82
 page_size = 48 # elementos por page-NNNN.json
 near_duplicate_distance = 6 # distancia de Hamming del hash perceptual para avisar
+watch_settle_seconds = 3 # make watch espera a que el fichero deje de cambiar
