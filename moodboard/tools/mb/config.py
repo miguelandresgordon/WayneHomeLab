@@ -21,6 +21,18 @@ CAPTURE_DEFAULTS: dict[str, Any] = {
     "settle_seconds": 10,  # a group is ingested once its newest file is this old (Syncthing may still write)
     "default_level": 1,
 }
+AGENT_DEFAULTS: dict[str, Any] = {
+    "backend": "ollama",  # "ollama" | "none"; "api" only with an explicit --backend api per run
+    "endpoint": "http://127.0.0.1:11434",
+    "model": "",  # empty → no agent (level 0) until the golden set picks one
+    "temperature": 0,
+    "num_ctx": 8192,
+    "timeout_seconds": 180,
+    "prompt": "prompts/notes-editor.v1.md",
+    "examples": 3,  # published notes sent as voice examples
+    "thresholds": {"level1": 0.75, "level2": 0.50},
+    "api": {},  # [agent.api] endpoint (https, OpenAI-compatible) + model; key in MOODBOARD_API_KEY
+}
 
 
 @dataclass(frozen=True)
@@ -45,6 +57,12 @@ class Config:
     @property
     def capture_opts(self) -> dict[str, Any]:
         return self.section("capture", CAPTURE_DEFAULTS)
+
+    @property
+    def agent(self) -> dict[str, Any]:
+        merged = self.section("agent", AGENT_DEFAULTS)
+        merged["thresholds"] = {**AGENT_DEFAULTS["thresholds"], **merged.get("thresholds", {})}
+        return merged
 
     # --- DDR-001 (images) -------------------------------------------------
     @property
