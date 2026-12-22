@@ -10,6 +10,13 @@ from typing import Any
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 CONFIG_NAME = "moodboard.toml"
+IMAGE_DEFAULTS: dict[str, Any] = {
+    "widths": [480, 960, 1600],
+    "webp_quality": 82,
+    "page_size": 48,
+    "near_duplicate_distance": 6,
+    "watch_settle_seconds": 3,
+}
 
 
 @dataclass(frozen=True)
@@ -23,6 +30,13 @@ class Config:
         cfg_file = root / CONFIG_NAME
         settings = tomllib.loads(cfg_file.read_text(encoding="utf-8")) if cfg_file.is_file() else {}
         return cls(home=root, settings=settings)
+
+    def section(self, name: str, defaults: dict[str, Any]) -> dict[str, Any]:
+        return {**defaults, **self.settings.get(name, {})}
+
+    @property
+    def images(self) -> dict[str, Any]:
+        return self.section("images", IMAGE_DEFAULTS)
 
     # --- DDR-001 (images) -------------------------------------------------
     @property

@@ -4,14 +4,94 @@ from __future__ import annotations
 
 import argparse
 import sys
+import time
 
-from mb import __version__, build
+from mb import __version__, build, checks, images
 from mb.config import Config
 
 
 def _cmd_build(args: argparse.Namespace, cfg: Config) -> int:
     changed = build.run(cfg)
     print(f"build: {changed} file(s) updated in {cfg.public}")
+    return _cmd_check(args, cfg)
+
+
+def _cmd_check(args: argparse.Namespace, cfg: Config) -> int:
+    errors = checks.run(cfg)
+    for e in errors:
+        print(f"ERROR {e}", file=sys.stderr)
+    print(f"check: {'OK' if not errors else f'{len(errors)} error(s)'}")
+    return 1 if errors else 0
+
+
+def _report(res: images.AddResult) -> None:
+    for image_id in res.added:
+        print(f"added {image_id}")
+    for name in res.duplicates:
+        print(f"WARN exact duplicate rejected → trash/duplicates/: {name}")
+    for new, old, dist in res.near_duplicates:
+        print(
+            f"WARN near duplicate: {new} looks like {old} (distance {dist}); remove with make remove ID={new}"
+        )
+    for name in res.skipped:
+        print(f"WARN unsupported file left in inbox/: {name}")
+    for name, why in res.failed:
+        print(f"ERROR could not process {name}: {why}", file=sys.stderr)
+
+
+def _cmd_add(args: argparse.Namespace, cfg: Config) -> int:
+    res = images.add(cfg)
+    _report(res)
+    print(f"add: {len(res.added)} added, {len(res.duplicates)} duplicate(s), {len(res.failed)} failed")
+    return 1 if res.failed else 0
+
+
+def _cmd_rebuild(args: argparse.Namespace, cfg: Config) -> int:
+    print(f"rebuild: {images.rebuild(cfg)} image(s)")
+    return 0
+
+
+def _cmd_remove(args: argparse.Namespace, cfg: Config) -> int:
+    try:
+        victim = images.remove(cfg, args.id)
+    except KeyError:
+        print(f"ERROR unknown id {args.id}", file=sys.stderr)
+        return 1
+    print(f"removed {victim['id']} (original moved to trash/)")
+    return 0
+
+
+def _cmd_watch(args: argparse.Namespace, cfg: Config) -> int:
+    from watchdog.events import FileSystemEventHandler
+    from watchdog.observers import Observer
+
+    settle = float(cfg.images["watch_settle_seconds"])
+    dirty = {"inbox": True}
+
+    class Handler(FileSystemEventHandler):
+        def on_any_event(self, event) -> None:  # noqa: ANN001 - watchdog API
+            dirty["inbox"] = True
+
+    cfg.inbox.mkdir(parents=True, exist_ok=True)
+    observer = Observer()
+    observer.schedule(Handler(), str(cfg.inbox), recursive=False)
+    observer.start()
+    print(f"watch: {cfg.inbox} (Ctrl+C to stop)")
+    try:
+        while True:
+            time.sleep(1)
+            if not dirty["inbox"]:
+                continue
+            pending = images.candidates(cfg.inbox)
+            ready = images.ready_files(cfg.inbox, settle)
+            dirty["inbox"] = len(ready) < len(pending)  # keep polling until the rest settles
+            if ready:
+                _report(images.add(cfg, files=ready))
+    except KeyboardInterrupt:
+        pass
+    finally:
+        observer.stop()
+        observer.join()
     return 0
 
 
@@ -19,8 +99,22 @@ def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="moodboard", description=__doc__)
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(dest="command", required=True)
-    b = sub.add_parser("build", help="publish site/ into public/")
-    b.set_defaults(func=_cmd_build)
+    sub.add_parser("build", help="publish site/ and the manifest into public/, then check").set_defaults(
+        func=_cmd_build
+    )
+    sub.add_parser("check", help="validate data/, originals/ and public/").set_defaults(func=_cmd_check)
+
+    img = sub.add_parser("images", help="DDR-001 image pipeline").add_subparsers(
+        dest="images_cmd", required=True
+    )
+    img.add_parser("add", help="process inbox/ and publish").set_defaults(func=_cmd_add)
+    img.add_parser("rebuild", help="regenerate derivatives + manifest from originals/").set_defaults(
+        func=_cmd_rebuild
+    )
+    rm = img.add_parser("remove", help="retire an image (original → trash/)")
+    rm.add_argument("id")
+    rm.set_defaults(func=_cmd_remove)
+    img.add_parser("watch", help="add new files as they settle in inbox/").set_defaults(func=_cmd_watch)
     return p
 
 

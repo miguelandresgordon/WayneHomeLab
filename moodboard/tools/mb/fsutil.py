@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -38,3 +39,43 @@ def tree_hash(root: Path, skip: frozenset[str] = frozenset({".gen"})) -> str:
         h.update(f.read_bytes())
         h.update(b"\0")
     return h.hexdigest()
+
+
+def publish_tree(out: Path, name: str, files: dict[str, bytes]) -> Path:
+    """Publish ``files`` as ``out/<name>`` atomically.
+
+    Content goes to ``out/.gen/<name>-<hash>/`` (content-addressed, written once) and
+    ``out/<name>`` is a relative symlink swapped with ``os.replace``. ``out`` itself is never
+    replaced, so a bind mount of it keeps seeing the new tree. Only the current and the
+    previous generation are kept (a client mid-scroll may still be reading the previous one).
+    """
+    h = hashlib.sha256()
+    for rel in sorted(files):
+        h.update(rel.encode() + b"\0" + files[rel] + b"\0")
+    gen_root = out / ".gen"
+    gen_root.mkdir(parents=True, exist_ok=True)
+    gen = gen_root / f"{name}-{h.hexdigest()[:16]}"
+    if not gen.is_dir():
+        tmp = Path(tempfile.mkdtemp(dir=gen_root, prefix=f".tmp-{name}-"))
+        for rel, data in files.items():
+            dst = tmp / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(data)
+            os.chmod(dst, 0o644)
+        os.chmod(tmp, 0o755)
+        os.rename(tmp, gen)
+    link = out / name
+    previous = os.readlink(link) if link.is_symlink() else None
+    if link.exists() and not link.is_symlink():  # legacy real directory: move it aside once
+        os.rename(link, gen_root / f"{name}-legacy-{os.getpid()}")
+    target = os.path.relpath(gen, out)
+    if previous != target:
+        tmp_link = out / f".{name}.tmp-link-{os.getpid()}"
+        tmp_link.unlink(missing_ok=True)
+        os.symlink(target, tmp_link)
+        os.replace(tmp_link, link)
+    survivors = {gen.name} | ({Path(previous).name} if previous else set())
+    for old in gen_root.glob(f"{name}-*"):
+        if old.name not in survivors:
+            shutil.rmtree(old, ignore_errors=True)
+    return gen
