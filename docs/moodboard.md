@@ -15,7 +15,7 @@ Decisiones: [DDR-001](ddr/DDR-001-moodboard-infinito.md) · [DDR-002](ddr/DDR-00
 | 2 · Frontend | `feat/moodboard-frontend` | ✅ integrada (gate 60 y 5.000 imágenes) |
 | 3 · Uso diario (2 semanas, en paralelo) | — | pendiente (Miguel) |
 | 4 · Cuaderno estático | `feat/moodboard-notes` | ✅ integrada (gate con 3 notas sintéticas) |
-| 5 · Captura móvil sin agente | `feat/moodboard-capture` | pendiente |
+| 5 · Captura móvil sin agente | `feat/moodboard-capture` | ✅ integrada (gate con `watch` real; iPhone real: ver abajo) |
 | 6 · Agente editorial (Ollama) | `feat/moodboard-agent` | pendiente |
 | 7 · Edición desde el móvil | `feat/moodboard-mobile-edit` | pendiente |
 
@@ -97,15 +97,74 @@ git add notes && git commit         # el hook de pre-commit ejecuta make check
 
 Gate (`scripts/perf_gate.sh`, mismo comando): 22-12-2026 con 3 notas → a11y 100 en `/notes/` y en una nota, sin JS, `/` sin cambios (LCP 979 ms) → PASS.
 
+## Captura desde el iPhone (fase 5)
+
+Flujo: Atajo de iOS → fichero en la carpeta de Möbius Sync → Syncthing (solo LAN) → `moodboard/capture/inbox/` → `make watch` (o `make notes`) → propuesta en `staging/notes/<id>/` → tú aceptas o rechazas. **Nada llega a `notes/` sin `notes-accept`**, y lo aceptado entra siempre como `draft`.
+
+### Formato de una captura
+
+- Nombre: `AAAAMMDDTHHMMSS-xxxx.md` (`xxxx` = 4 caracteres `[a-z0-9]`, p. ej. un número aleatorio 1000–9999). Las fotos de la misma captura usan el mismo prefijo: `…-xxxx.jpg`, `…-xxxx-2.heic`.
+- Cuerpo libre. `#etiqueta` → tag (máx. 5; se quitan del texto). `@a1b2c3d4` → ref a una imagen del moodboard (queda como ⟦n⟧ en el cuerpo). `@hoy` / `@2026-12-15` → propone como candidatas las imágenes añadidas ese día (no las vincula).
+- Front matter opcional: `nivel: 0|1|2` (hasta la fase 6 siempre se aplica 0), `private: true` (nunca se publica ni sale a una API), `edit: n-…` (fase 7; hoy se omite con aviso).
+- Fotos adjuntas: si ya están en el moodboard (mismo SHA-256) → `refs`; si se parecen (pHash) → candidata en el informe; si son nuevas → copiadas a `inbox/` con su id futuro en `refs` (entran con el siguiente `make add` / `make watch`).
+
+### Qué hace la ingesta
+
+- Espera 10 s sin cambios (`[capture] settle_seconds`) y salta `.syncthing.*`, `~syncthing~*`, `*.tmp`, `*.partial` y ocultos: un fichero a medio sincronizar nunca se ingiere.
+- Libro `capture/ledger.jsonl` con dedupe por SHA-256 del contenido: un reintento del Atajo o una reentrega de Syncthing se descarta (y se borra del inbox).
+- Archiva en `capture/archive/AAAA/MM/` (fuera de git; va a Time Machine). Nivel 0 determinista: comillas «», espacios, mayúscula de párrafo, título de la primera frase.
+- Cada propuesta: `raw.md`, `proposal.md`, `diff.patch`, `report.json` (cambios, dudas, candidatas, datos sensibles detectados, avisos).
+
+```bash
+make watch                       # imágenes + capturas en bucle (Ctrl+C para parar)
+make notes                       # o a mano: ingest + process una vez
+make notes-review                # lista propuestas con avisos
+make notes-review ID=n-xxxxxxxx  # diff en VS Code (o diff.patch)
+make notes-accept ID=n-xxxxxxxx  # → notes/n-xxxxxxxx.md (draft); luego el flujo de la fase 4
+make notes-reject ID=n-xxxxxxxx  # → staging/notes/_rejected/
+```
+
+`make check` avisa de ficheros `*.sync-conflict-*` en `capture/inbox/` y de propuestas con más de 14 días en `staging/`.
+
+### Syncthing (por dispositivo, sin tocar opciones globales)
+
+La carpeta `moodboard-capture` se comparte **solo** con el iPhone. Si el iPhone no comparte ninguna otra carpeta, su dispositivo se fija a `tcp://<ip-lan>:22000` (sin relays ni descubrimiento global para él). Las opciones globales (relays, NAT, descubrimiento) no cambian: KeePassSync las sigue usando.
+
+```bash
+# 1. en el iPhone: Möbius Sync → emparejar con el Mac (ID del Mac en http://127.0.0.1:8384)
+# 2. en el router: reserva DHCP del iPhone (desactiva «Dirección Wi-Fi privada» para esta red o usa la MAC que muestre)
+cd moodboard
+.venv/bin/python tools/moodboard.py syncthing-setup --phone-id <ID-del-iPhone> --lan-ip 192.168.1.<x>          # dry run
+.venv/bin/python tools/moodboard.py syncthing-setup --phone-id <ID-del-iPhone> --lan-ip 192.168.1.<x> --apply  # aplica
+# 3. en Möbius Sync: aceptar la carpeta «moodboard-capture»
+```
+
+- Solo añade: crea la carpeta (desde los defaults de carpeta de tu Syncthing, `sendreceive`) o añade el iPhone a sus dispositivos; nunca borra ni toca otras carpetas. Idempotente: la segunda ejecución dice `nothing to do`.
+- **Aviso KeePass:** si ese iPhone también sincroniza KeePass, el script **no** fija la dirección (perderías KeePass fuera de casa) y lo avisa con `WARN`. `--force-pin` lo fija igualmente: solo si aceptas que KeePass deje de sincronizar fuera de la LAN.
+- La API REST se usa con la clave de `~/Library/Application Support/Syncthing/config.xml` (`--config` para otra ruta); la GUI sigue en `127.0.0.1:8384`.
+
+### Atajo de iOS «Nota al moodboard»
+
+1. *Pedir texto* (multilínea) → variable `Texto`.
+2. *Fecha actual* → *Formatear fecha* personalizado `yyyyMMdd'T'HHmmss` → `Fecha`. *Número aleatorio* 1000–9999 → `Sufijo`.
+3. *Texto*: `Texto` → *Definir nombre* `Fecha-Sufijo.md` → *Guardar archivo* en `Möbius Sync/moodboard-capture/` sin preguntar, sin sobrescribir.
+4. Opcional: *Seleccionar fotos* → por cada una, *Definir nombre* `Fecha-Sufijo-<n>.<ext>` y guardar en la misma carpeta.
+
+Sin red (modo avión) los ficheros se quedan en el iPhone y Möbius Sync los envía al volver a casa; iOS limita la sincronización en segundo plano, así que abre Möbius Sync si tienes prisa.
+
+Gate (`scripts/bench_capture.py --home /Volumes/EXTERNALSTG/Desarrollo/moodboard-bench/f5`, `watch` real en una raíz aislada): 22-12-2026 · 20 capturas de golpe + 5 reintentos + 3 reentregas + temporales + una captura escribiéndose 25 s → 20 propuestas en 10,6 s, 21 entradas únicas en el libro, 0 conflictos, temporales intactos, la lenta solo tras asentarse → PASS.
+
 ## Seguridad y privacidad
 
 - nginx `nginx-unprivileged` fijado, `read_only`, sin capabilities, 64 MiB / 0,25 CPU; `public/` montado en solo lectura.
 - Puerto en loopback por defecto; LAN solo con `MOODBOARD_BIND=0.0.0.0`. La preview (`:8081`) siempre en loopback.
 - `originals/`, `capture/`, `staging/`, `public/`, `preview/` y `.cache/` fuera de git. Van a la copia de seguridad (Time Machine) junto con el repo.
+- Syncthing: carpeta de capturas solo con el iPhone y solo por LAN; GUI en loopback; la ingesta no escribe fuera de `capture/` e `inbox/`, y `process` solo en `staging/` (guarda `write_scope`).
 - Cabeceras `noindex` y `X-Robots-Tag` aunque solo se sirva en local.
 
 ## Pruebas de Miguel
 
+- [ ] **F5 · captura real:** empareja Möbius Sync, reserva DHCP del iPhone, `syncthing-setup` (dry run → `--apply`), crea el Atajo, y con `make watch` en marcha envía 3 capturas (una con foto, una en modo avión y otra al volver). Deben aparecer en `make notes-review` en < 2 min desde que el iPhone está en la Wi-Fi. Acepta una y rechaza otra.
 - [ ] **F4 · tus 3 primeras notas:** `make notes-new TITLE=…` ×3, escribe, `status: ready`, `make notes-publish ID=…`, `make build`, y revisa `http://127.0.0.1:8080/notes/`. Commit de `notes/` (el hook valida).
 - [ ] **F3 · 2 semanas de uso diario** (en paralelo con las fases 4+): `make watch` en una terminal y alta diaria. Al final decide en DDR-004 si la rejilla sigue en celdas uniformes o pasa a masonry (con fotos muy apaisadas se ven márgenes arriba y abajo de la celda 4:5).
 - [ ] **F2 · Lighthouse en tu Chrome** sobre `http://127.0.0.1:8080` con tus fotos (el gate usa Chromium en Docker con datos sintéticos).

@@ -110,6 +110,14 @@ def dump(note: Note) -> str:
     return "\n".join([*lines, "---", "", body, ""]) if body else "\n".join([*lines, "---", ""])
 
 
+def load_note_text(text: str, path: Path | None = None) -> Note:
+    meta, body = parse(text)
+    try:
+        return Note(NoteMeta.model_validate(meta), body, path)
+    except ValidationError as exc:
+        raise NoteError(f"invalid front matter: {exc}") from None
+
+
 def load_note(path: Path) -> Note:
     try:
         meta, body = parse(path.read_text(encoding="utf-8"))

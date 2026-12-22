@@ -2,15 +2,51 @@
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import hashlib
 import os
 import shutil
 import tempfile
+from collections.abc import Iterator
 from pathlib import Path
+
+_SCOPE: contextvars.ContextVar[tuple[Path, ...] | None] = contextvars.ContextVar("write_scope", default=None)
+
+
+class WriteScopeError(PermissionError):
+    """A command tried to write outside the roots it is allowed to touch (DDR-002 write boundaries)."""
+
+
+@contextlib.contextmanager
+def write_scope(*roots: Path) -> Iterator[None]:
+    """Restrict every write made through this module to ``roots`` for the duration of the block."""
+    token = _SCOPE.set(tuple(r.resolve() for r in roots))
+    try:
+        yield
+    finally:
+        _SCOPE.reset(token)
+
+
+def guard(path: Path) -> Path:
+    """Raise :class:`WriteScopeError` if ``path`` lies outside the active write scope."""
+    roots = _SCOPE.get()
+    if roots is not None:
+        target = path.resolve() if path.exists() else path.parent.resolve() / path.name
+        if not any(target == r or r in target.parents for r in roots):
+            raise WriteScopeError(f"write outside allowed roots: {path}")
+    return path
+
+
+def append_line(path: Path, line: str) -> None:
+    guard(path).parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a", encoding="utf-8") as fh:
+        fh.write(line.rstrip("\n") + "\n")
 
 
 def atomic_write_bytes(path: Path, data: bytes) -> bool:
     """Write ``data`` to ``path`` via temp file + ``os.replace``. Returns False if content was unchanged."""
+    guard(path)
     if path.is_file() and not path.is_symlink() and path.read_bytes() == data:
         return False
     path.parent.mkdir(parents=True, exist_ok=True)

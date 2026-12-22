@@ -6,3 +6,7 @@ webp_quality = 82
 page_size = 48 # elementos por page-NNNN.json
 near_duplicate_distance = 6 # distancia de Hamming del hash perceptual para avisar
 watch_settle_seconds = 3 # make watch espera a que el fichero deje de cambiar
+
+[capture]
+settle_seconds = 10 # una captura se ingiere cuando su fichero más reciente lleva este tiempo sin cambiar
+default_level = 1 # nivel editorial si la captura no lo indica (hasta la fase 6 se aplica siempre 0)
