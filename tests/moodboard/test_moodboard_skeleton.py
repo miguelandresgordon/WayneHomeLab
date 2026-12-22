@@ -51,7 +51,7 @@ def test_preview_is_profile_only_and_always_loopback() -> None:
 def test_nginx_conf_caching_and_gzip() -> None:
     conf = (MB / "nginx.conf").read_text(encoding="utf-8")
     assert re.search(r"listen\s+8080;", conf)
-    gzip_types = re.search(r"gzip_types([^;]*);", conf).group(1).split()
+    gzip_types = re.search(r"^\s*gzip_types\s+([^;]*);", conf, re.M).group(1).split()
     assert "text/html" not in gzip_types, "text/html is always gzipped; listing it warns on start"
     assert {"application/json", "text/css", "application/javascript"} <= set(gzip_types)
     assert re.search(r"location /img/\s*\{[^}]*immutable", conf)

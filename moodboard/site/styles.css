@@ -1,0 +1,4 @@
+:root { color-scheme: light; --bg: #fafafa; --gap: 2vw; }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); }
+main { min-height: 100vh; padding: var(--gap); }

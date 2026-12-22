@@ -131,3 +131,15 @@ home-assistant/www/wayne/vendor/
 hacking-lab/.env
 hacking-lab/workspace/*
 !hacking-lab/workspace/.gitkeep
+
+# Moodboard (DDR-001/002): originales, capturas y derivados nunca van a git.
+# En git: data/items.json, notes/, prompts/, templates/, site/ y la config.
+moodboard/originals/
+moodboard/trash/
+moodboard/inbox/*
+!moodboard/inbox/.gitkeep
+moodboard/capture/
+moodboard/staging/
+moodboard/public/
+moodboard/preview/
+moodboard/.cache/

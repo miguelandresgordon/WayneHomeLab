@@ -1,0 +1,56 @@
+# ==============================================================================
+# Moodboard (DDR-001/002) — servidor de ficheros estáticos en local (Mac ARM64)
+#
+#   cp .env.example .env && docker compose up -d          # http://127.0.0.1:8080
+#   docker compose --profile preview up -d                # + preview en 127.0.0.1:8081
+#
+# Solo sirve public/ (o preview/) en solo lectura: sin base de datos ni proceso de app.
+# MOODBOARD_BIND=0.0.0.0 en .env para verlo desde el móvil en la LAN (opt-in).
+# La preview incluye notas `ready` y se queda SIEMPRE en loopback.
+# ==============================================================================
+
+x-nginx: &nginx
+  image: nginxinc/nginx-unprivileged:1.30-alpine # rama estable; multi-arch (arm64)
+  restart: unless-stopped
+  read_only: true
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  tmpfs:
+    - /tmp:nosuid,size=16M # pid y temporales de nginx-unprivileged
+  deploy:
+    resources:
+      limits:
+        memory: 64M
+        cpus: "0.25"
+  logging:
+    driver: json-file
+    options:
+      max-size: "5m"
+      max-file: "3"
+  healthcheck:
+    test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+    interval: 30s
+    timeout: 5s
+    retries: 3
+
+services:
+  web:
+    <<: *nginx
+    container_name: moodboard-web
+    ports:
+      - "${MOODBOARD_BIND:-127.0.0.1}:${MOODBOARD_PORT:-8080}:8080"
+    volumes:
+      - ./public:/usr/share/nginx/html:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+
+  preview:
+    <<: *nginx
+    container_name: moodboard-preview
+    profiles: ["preview"]
+    ports:
+      - "127.0.0.1:8081:8080"
+    volumes:
+      - ./preview:/usr/share/nginx/html:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro

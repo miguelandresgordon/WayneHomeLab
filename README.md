@@ -47,6 +47,7 @@ Satellite1 (Mariano)
 | [docs/api-costs.md](docs/api-costs.md) | Costes API |
 | [docs/job-finder.md](docs/job-finder.md) | Job Finder fases 1–8 (kit go/no-go ATS); sin despliegue |
 | [docs/wic.md](docs/wic.md) | Weather Intelligence Center (Docker local) |
+| [docs/moodboard.md](docs/moodboard.md) | Moodboard infinito + cuaderno `/notes/` (DDR-001/002, local) |
 
 ## Estructura del repo
 
@@ -65,6 +66,7 @@ WayneHomeLab/
 │   └── addons/speaker-id-mariano/
 ├── weather-intelligence/        # WIC v1 slim (Docker local)
 ├── voice-pipeline/              # Docker Whisper+Piper (para RPi 3b)
+├── moodboard/                   # Moodboard estático + cuaderno (DDR-001/002)
 ├── job-finder/                  # FastAPI fases 1–7 + Safari Web Extension
 └── docs/
 ```

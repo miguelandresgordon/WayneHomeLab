@@ -6,6 +6,7 @@
 #
 # Uses the repo .venv when present (pytest, hassil, yamllint, rapidfuzz).
 # Out of scope: job-finder/ and weather-intelligence/ (own suites).
+# moodboard/ has its own uv venv; its suite runs here when moodboard/.venv exists.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -59,11 +60,22 @@ run_bats() {
   fi
 }
 
+run_moodboard() {
+  local mb_py="$REPO_ROOT/moodboard/.venv/bin/python"
+  if [[ ! -x "$mb_py" ]]; then
+    log "moodboard/.venv missing — skipping moodboard suite (cd moodboard && make setup)"
+    return 0
+  fi
+  log "moodboard suite..."
+  (cd "$REPO_ROOT/moodboard" && "$mb_py" -m pytest -q -p no:cacheprovider)
+}
+
 main() {
   ensure_python_deps
   run_firmware_validator
   run_pytest "$@"
   run_bats
+  run_moodboard
   log "✅ All suites passed"
 }
 
