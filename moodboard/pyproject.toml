@@ -3,7 +3,12 @@ name = "moodboard"
 version = "0.1.0"
 description = "Moodboard infinito + cuaderno de notas (DDR-001 / DDR-002). Sitio estático generado en local."
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "imagehash>=4.3,<5",
+    "pillow>=11,<13",
+    "pillow-heif>=1,<2",
+    "watchdog>=6,<7",
+]
 
 [dependency-groups]
 dev = [
