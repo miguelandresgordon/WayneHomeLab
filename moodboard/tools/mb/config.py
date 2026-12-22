@@ -29,6 +29,7 @@ AGENT_DEFAULTS: dict[str, Any] = {
     "num_ctx": 8192,
     "timeout_seconds": 180,
     "prompt": "prompts/notes-editor.v1.md",
+    "edit_prompt": "prompts/notes-edit.v1.md",  # phase 7: edit: captures
     "examples": 3,  # published notes sent as voice examples
     "thresholds": {"level1": 0.75, "level2": 0.50},
     "api": {},  # [agent.api] endpoint (https, OpenAI-compatible) + model; key in MOODBOARD_API_KEY

@@ -16,6 +16,7 @@ import hashlib
 import json
 import re
 import shutil
+import subprocess
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -301,6 +302,135 @@ def _diff(raw: str, proposal: str) -> str:
     )
 
 
+# --- edit: captures (phase 7) ---------------------------------------------------------------
+
+APPEND = re.compile(r"^\s*añad(?:e|ir)(?:\s+al\s+final)?\s*:\s*(?P<p>.+?)\s*$", re.IGNORECASE | re.DOTALL)
+RETITLE = re.compile(
+    r"^\s*(?:cambia(?:r)?\s+el\s+t[ií]tulo\s+a|t[ií]tulo)\s*:?\s+(?P<p>.+?)\s*$", re.IGNORECASE | re.DOTALL
+)
+NOT_UNDERSTOOD = (
+    "instrucción no reconocida sin agente: usa «añade al final: …» o «cambia el título a: …», "
+    "o edita la nota en el Mac (rechaza esta propuesta)"
+)
+
+
+def parse_instruction(text: str) -> tuple[str | None, str]:
+    """Deterministic edit instructions: ('append'|'title'|'tags'|None, payload)."""
+    text = text.strip()
+    if not text:
+        return "tags", ""
+    if m := APPEND.match(text):
+        return "append", m.group("p")
+    if m := RETITLE.match(text):
+        return "title", " ".join(m.group("p").split())
+    return None, text
+
+
+def _edit_captures(cfg: Config) -> set[str]:
+    """Capture ids of edit proposals ever staged (pending, applied or rejected): never re-proposed."""
+    root, seen = _proposals_dir(cfg), set()
+    for rep in [*root.glob("*/report.json"), *root.glob("_*/*/report.json")] if root.is_dir() else []:
+        with contextlib.suppress(OSError, ValueError):
+            data = json.loads(rep.read_text(encoding="utf-8"))
+            if data.get("kind") == "edit":
+                seen.add(data["capture_id"])
+    return seen
+
+
+def _process_edit(
+    cfg: Config,
+    entry: dict[str, Any],
+    raw: str,
+    c: Capture,
+    editor: agent.Editor | None,
+    vocabulary: list[str],
+    res: ProcessResult,
+) -> str | None:
+    """Stage ``e-<hash>/`` with base.md (the note as it is now), proposal.md and the base hash."""
+    path = cfg.notes / f"{c.edit}.md"
+    if not path.is_file():
+        res.skipped.append(f"{entry['capture_id']}: edit target {c.edit} not found in notes/")
+        return None
+    base = path.read_bytes()
+    target = notes.load_note_text(base.decode("utf-8"))
+    kind, payload = parse_instruction(c.text)
+
+    refs, mapping = list(target.meta.refs), {}
+    for k, ref in enumerate(c.refs, start=1):
+        if ref not in refs:
+            refs.append(ref)
+        mapping[k] = refs.index(ref) + 1
+    payload = notes.MARKER.sub(lambda m: f"⟦{mapping[int(m.group(1))]}⟧", payload)
+    for ref in [*entry["photo_refs"], *entry["pending_refs"]]:
+        if ref not in refs:
+            refs.append(ref)
+    tags = list(dict.fromkeys([*target.meta.tags, *c.tags]))
+    title, body = target.meta.title, target.body
+    warnings, applicable, out = list(c.warnings), True, None
+    if kind == "append":
+        body = body.rstrip("\n") + "\n\n" + normalize(payload)
+    elif kind == "title":
+        title = payload[:120]
+    elif kind == "tags" and not c.tags:
+        applicable = False
+        warnings.append("instrucción vacía")
+    elif kind is None and editor is not None and c.level > 0:
+        out = editor.revise(title, body, payload, c.level, vocabulary=vocabulary, private=target.meta.private)
+        warnings += out.warnings
+        if out.accepted:
+            kind, title, body = "agent", out.title, out.body
+        else:
+            applicable = False
+            warnings.append(
+                f"{out.issues[0]}: no se aplica"
+                if out.issues
+                else "propuesta del agente descartada: no se aplica"
+            )
+    elif kind is None:
+        applicable = False
+        warnings.append(NOT_UNDERSTOOD)
+    if len(tags) > 5:
+        warnings.append(f"only the first 5 tags kept: {', '.join(tags[5:])} dropped")
+
+    meta = target.meta.model_copy(update={"title": title, "tags": tags[:5], "refs": refs})
+    proposal = notes.dump(notes.Note(meta, body)) if applicable else base.decode("utf-8")
+    eid = "e-" + hashlib.sha256(f"{entry['capture_id']}\0{raw}".encode()).hexdigest()[:8]
+    applied = c.level if out is not None and out.accepted else 0
+    report = {
+        "kind": "edit",
+        "capture_id": entry["capture_id"],
+        "target": c.edit,
+        "base_sha256": hashlib.sha256(base).hexdigest(),
+        "instruction": kind,
+        "applicable": applicable,
+        "level_requested": c.level,
+        "level_applied": applied,
+        "backend": editor.backend.name if applied else None,
+        "model": editor.backend.model if applied else None,
+        "prompt": editor.edit_prompt if applied else None,
+        "agent_issues": out.issues if out is not None else [],
+        "changes": out.changes if applied else ([kind] if applicable else []),
+        "doubts": out.doubts if out is not None else [],
+        "sensitive": sorted(notes.sensitive.scan(f"{title}\n{body}")),
+        "warnings": warnings,
+        "conflict": False,
+        "merged": None,
+    }
+    dest = _proposals_dir(cfg) / eid
+    atomic_write_bytes(dest / "raw.md", raw.encode("utf-8"))
+    atomic_write_bytes(dest / "base.md", base)
+    atomic_write_bytes(dest / "proposal.md", proposal.encode("utf-8"))
+    atomic_write_bytes(dest / "diff.patch", _diff(base.decode("utf-8"), proposal).encode("utf-8"))
+    _write_report(dest, report)
+    return eid
+
+
+def _write_report(dest: Path, report: dict[str, Any]) -> None:
+    atomic_write_bytes(
+        dest / "report.json", (json.dumps(report, ensure_ascii=False, indent=2) + "\n").encode()
+    )
+
+
 def _voice(cfg: Config) -> tuple[list[str], list[str]]:
     """Tag vocabulary of the notebook and the newest published, non-private bodies as voice examples."""
     existing, _ = notes.load_notes(cfg)
@@ -334,11 +464,14 @@ def process(
     default_level = int(cfg.capture_opts["default_level"]) if level is None else level
     items = load_items(cfg)
     vocabulary, examples = _voice(cfg)
+    edits_seen = _edit_captures(cfg)
     with write_scope(cfg.staging, cfg.cache / "agent"):
         for entry in ledger(cfg):
             if entry["kind"] != "text":
                 continue
             raw = (cfg.capture / entry["text_file"]).read_text(encoding="utf-8")
+            if entry["capture_id"] in edits_seen:
+                continue  # edit already proposed, applied or rejected
             known = _known_sources(cfg)
             nid = note_id_for(raw, {i for i, src in known.items() if src != entry["capture_id"]})
             if nid in known:
@@ -346,7 +479,10 @@ def process(
             captured = dt.date.fromisoformat(entry["captured"])
             c = parse_capture(raw, captured, default_level)
             if c.edit:
-                res.skipped.append(f"{entry['capture_id']}: edit captures arrive in phase 7")
+                eid = _process_edit(cfg, entry, raw, c, editor, vocabulary, res)
+                if eid:
+                    edits_seen.add(entry["capture_id"])
+                    res.proposed.append(eid)
                 continue
             body = normalize(c.text)
             refs = list(dict.fromkeys([*c.refs, *entry["photo_refs"], *entry["pending_refs"]]))
@@ -456,6 +592,7 @@ def review(cfg: Config) -> list[dict[str, Any]]:
                 "id": d.name,
                 "title": title,
                 "source": rep.get("capture_id"),
+                "target": rep.get("target"),
                 "warnings": rep.get("warnings", []),
             }
         )
@@ -470,7 +607,9 @@ def _proposal(cfg: Config, nid: str) -> Path:
 
 
 def accept(cfg: Config, nid: str) -> notes.Note:
-    """Proposal → ``notes/<id>.md``, always as ``draft`` whatever the proposal says."""
+    """Proposal → ``notes/<id>.md``, always as ``draft`` whatever the proposal says (edits: see below)."""
+    if nid.startswith("e-"):
+        return _accept_edit(cfg, nid)
     d = _proposal(cfg, nid)
     if (cfg.notes / f"{nid}.md").exists():
         raise notes.NoteError(f"notes/{nid}.md already exists")
@@ -482,6 +621,53 @@ def accept(cfg: Config, nid: str) -> notes.Note:
         path = notes.save_note(cfg, notes.Note(meta, note.body))
         shutil.rmtree(guard(d))
     return notes.Note(meta, note.body, path)
+
+
+def _accept_edit(cfg: Config, eid: str) -> notes.Note:
+    """Apply an edit: as is if the note is unchanged since the capture, else ``git merge-file``.
+
+    A conflict leaves the note untouched, writes ``conflict.md`` next to the proposal and raises.
+    """
+    d = _proposal(cfg, eid)
+    rep = json.loads((d / "report.json").read_text(encoding="utf-8"))
+    if not rep.get("applicable"):
+        raise notes.NoteError(f"{eid} is not applicable (see report.json): reject it")
+    path = cfg.notes / f"{rep['target']}.md"
+    if not path.is_file():
+        raise notes.NoteError(f"notes/{rep['target']}.md no longer exists")
+    current = path.read_bytes()
+    with write_scope(cfg.notes, cfg.staging):
+        if hashlib.sha256(current).hexdigest() == rep["base_sha256"]:
+            merged, how = (d / "proposal.md").read_bytes(), "base unchanged"
+        else:
+            labels = ["-L", "nota actual", "-L", "base", "-L", "propuesta"]
+            r = subprocess.run(
+                ["git", "merge-file", "-p", *labels, str(path), str(d / "base.md"), str(d / "proposal.md")],
+                capture_output=True,
+                check=False,
+            )
+            if not 0 <= r.returncode <= 127:
+                raise notes.NoteError(f"git merge-file failed: {r.stderr.decode(errors='replace').strip()}")
+            if r.returncode:
+                atomic_write_bytes(d / "conflict.md", r.stdout)
+                _write_report(d, {**rep, "conflict": True})
+                raise notes.NoteError(
+                    f"{eid}: notes/{rep['target']}.md changed since the capture and the edit conflicts "
+                    f"(staging/notes/{eid}/conflict.md): edit the note by hand or reject"
+                )
+            merged, how = r.stdout, "three-way"
+        note = notes.load_note_text(merged.decode("utf-8"))
+        old = notes.load_note_text(current.decode("utf-8"))
+        if note.meta.id != old.meta.id or note.meta.slug != old.meta.slug:
+            raise notes.NoteError(f"{eid}: the merge would change the note id or slug")
+        saved = notes.save_note(cfg, note)
+        _write_report(d, {**rep, "merged": how})
+        dest = _proposals_dir(cfg) / "_applied" / eid
+        if dest.exists():
+            shutil.rmtree(guard(dest))
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(guard(d), guard(dest))
+    return notes.Note(note.meta, note.body, saved)
 
 
 def reject(cfg: Config, nid: str) -> Path:

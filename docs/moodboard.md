@@ -17,7 +17,7 @@ Decisiones: [DDR-001](ddr/DDR-001-moodboard-infinito.md) · [DDR-002](ddr/DDR-00
 | 4 · Cuaderno estático | `feat/moodboard-notes` | ✅ integrada (gate con 3 notas sintéticas) |
 | 5 · Captura móvil sin agente | `feat/moodboard-capture` | ✅ integrada (gate con `watch` real; iPhone real: ver abajo) |
 | 6 · Agente editorial (Ollama) | `feat/moodboard-agent` | ✅ integrada sin modelo (guardas + caída a nivel 0 verificadas; golden real: ver abajo) |
-| 7 · Edición desde el móvil | `feat/moodboard-mobile-edit` | pendiente |
+| 7 · Edición desde el móvil | `feat/moodboard-mobile-edit` | ✅ integrada (edición con base + merge, preview, `/#id`, hook real) |
 
 ## Requisitos
 
@@ -178,6 +178,33 @@ make ollama-stop
 
 Estado del gate: la parte automática está cubierta por tests (salidas manipuladas del golden set detectadas al 100 %; Ollama parado → nivel 0, comprobado también con la CLI real). Faltan la elección de modelo y las 30 capturas reales (ver «Pruebas de Miguel»).
 
+## Edición desde el móvil, preview y enlace profundo (fase 7)
+
+Una captura con `edit: n-xxxxxxxx` en el front matter **no crea una nota**: propone un cambio sobre esa nota. Se guarda en `staging/notes/e-xxxxxxxx/` con `base.md` (la nota tal y como estaba), `proposal.md`, `diff.patch` y el hash de la base en `report.json`.
+
+```text
+---
+edit: n-3f9a1c07
+---
+añade al final: y el suelo de barro como @a1b2c3d4 #barro
+```
+
+- Sin agente (nivel 0, determinista): `añade al final: …` / `añade: …` (párrafo nuevo; las `@refs` se renumeran tras las de la nota), `cambia el título a: …` / `título: …`, y `#etiquetas` sueltas. El slug no cambia nunca.
+- Cualquier otra instrucción necesita el agente (nivel 1–2, prompt `prompts/notes-edit.v1.md`). Guardas: nada nuevo que no esté en la nota o en la instrucción, marcadores ⟦n⟧ conservados, negaciones solo si las trae la instrucción, y al menos el 75 % de la nota intacta (50 % en nivel 2). Si no se puede, la propuesta queda como «no aplicable» (`make notes-reject ID=e-…`).
+- `make notes-accept ID=e-…`: si la nota no ha cambiado desde la captura se aplica tal cual; si la editaste en el Mac entretanto, `git merge-file` a tres bandas. Con conflicto **no se aplica**: deja `staging/notes/e-…/conflict.md` y la nota queda intacta. Lo aplicado pasa a `staging/notes/_applied/` (nunca se vuelve a proponer). El `status` de la nota se mantiene.
+
+```bash
+make preview        # build --preview (publicadas + ready) → http://127.0.0.1:8081 (siempre loopback)
+docker compose --profile preview down
+```
+
+- `preview/` reutiliza las imágenes de `public/img` con enlaces duros (sin copias); `public/` no se toca.
+- Enlace profundo: `http://127.0.0.1:8080/#<id-de-imagen>` abre el visor en esa imagen (carga las páginas que hagan falta). Cada imagen de una nota lleva «ver en el moodboard». `/` sigue sin ningún elemento visible nuevo.
+- `watch` unificado: `make watch` vigila `inbox/` (imágenes) y `capture/inbox/` (ingesta + propuestas, nuevas y de edición).
+- El pre-commit valida siempre el `moodboard/` de ese checkout aunque tengas `MOODBOARD_HOME` exportado.
+
+Gate (`scripts/perf_gate.sh …/f2-60/public 60`): 22-12-2026 · `/#<última imagen>` abre el visor en ella (2 páginas), `/` sin cambios (LCP 977 ms, sin texto visible), a11y 100 en `/notes/` y en una nota, notas sin JS → PASS. Preview: `make preview` → 200 en `127.0.0.1:8081`, puerto publicado solo en loopback.
+
 ## Seguridad y privacidad
 
 - nginx `nginx-unprivileged` fijado, `read_only`, sin capabilities, 64 MiB / 0,25 CPU; `public/` montado en solo lectura.
@@ -189,6 +216,7 @@ Estado del gate: la parte automática está cubierta por tests (salidas manipula
 
 ## Pruebas de Miguel
 
+- [ ] **F7 · editar desde el iPhone:** una captura `edit: <id de una de tus notas>` con `añade al final: …`; `make notes-review`, `make notes-accept ID=e-…`, y `make preview` para verla en `http://127.0.0.1:8081/notes/` antes de publicarla. Prueba también a editar la nota en el Mac antes de aceptar (debe fusionar o avisar del conflicto sin tocarla).
 - [ ] **F6 · golden set real:** sustituye/añade en `moodboard/tests/golden/captures/` hasta 30 capturas tuyas **anonimizadas**; `make golden MODEL=…` con cada candidato; en `review.md` marca las que aceptarías (objetivo ≥ 80 %) y comprueba que ninguna aceptada añade un hecho; < 60 s por nota. Fija el ganador en `[agent] model`.
 - [ ] **F5 · captura real:** empareja Möbius Sync, reserva DHCP del iPhone, `syncthing-setup` (dry run → `--apply`), crea el Atajo, y con `make watch` en marcha envía 3 capturas (una con foto, una en modo avión y otra al volver). Deben aparecer en `make notes-review` en < 2 min desde que el iPhone está en la Wi-Fi. Acepta una y rechaza otra.
 - [ ] **F4 · tus 3 primeras notas:** `make notes-new TITLE=…` ×3, escribe, `status: ready`, `make notes-publish ID=…`, `make build`, y revisa `http://127.0.0.1:8080/notes/`. Commit de `notes/` (el hook valida).
