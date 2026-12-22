@@ -89,8 +89,9 @@ def main() -> int:
         shutil.rmtree(cfg.public / "img")
         t0 = time.perf_counter()
         images.rebuild(cfg)
-        print(f"rebuild: {time.perf_counter() - t0:.1f}s; tree {first[:12]} → {build.tree_hash(cfg.public)[:12]}")
-        if build.tree_hash(cfg.public) != first:
+        again = build.tree_hash(cfg.public)
+        print(f"rebuild: {time.perf_counter() - t0:.1f}s; tree {first[:12]} → {again[:12]}")
+        if again != first:
             fails.append("rebuild is not byte-for-byte reproducible")
     leftovers = [p.name for p in cfg.inbox.iterdir()]
     if leftovers:

@@ -12,7 +12,7 @@ Decisiones: [DDR-001](ddr/DDR-001-moodboard-infinito.md) · [DDR-002](ddr/DDR-00
 |------|------|--------|
 | 0 · Esqueleto | `feat/moodboard-skeleton` | ✅ integrada |
 | 1 · Pipeline de imágenes | `feat/moodboard-pipeline` | ✅ integrada (gate sintético; fotos reales: ver abajo) |
-| 2 · Frontend | `feat/moodboard-frontend` | pendiente |
+| 2 · Frontend | `feat/moodboard-frontend` | ✅ integrada (gate 60 y 5.000 imágenes) |
 | 3 · Uso diario (2 semanas, en paralelo) | — | pendiente (Miguel) |
 | 4 · Cuaderno estático | `feat/moodboard-notes` | pendiente |
 | 5 · Captura móvil sin agente | `feat/moodboard-capture` | pendiente |
@@ -63,6 +63,20 @@ Gate de la fase 1 (raíz aislada, fuera del repo):
 # 22-12-2026: 20 fotos 12 MP (JPEG+HEIC, con GPS) → 0,42 s/foto, check 0 errores, rebuild idéntico → PASS
 ```
 
+## Frontend (fase 2)
+
+`site/` = `index.html` + `styles.css` + `app.js` (~130 líneas, módulo ES, sin framework). Rejilla de celdas uniformes 4:5 (`object-fit: contain`): 2 columnas en móvil, 3 en tablet, 4–5 en escritorio. Tandas de 24 celdas con un centinela `IntersectionObserver` una pantalla por debajo; `content-visibility: auto`. Clic → visor `<dialog>` con la versión `lg`; `Esc`/clic cierran, flechas navegan; el foco vuelve a la celda. Sin texto visible (los nombres accesibles van en `aria-label`).
+
+Gate de la fase 2 (Docker: nginx del proyecto + `mcr.microsoft.com/playwright:v1.66.1-noble`, Lighthouse 13.9.1):
+
+```bash
+scripts/perf_gate.sh <home>/public [n_esperado]
+# 22-12-2026 · 60 img:  LCP 977 ms · CLS 0 · a11y 100 · 18 imágenes iniciales (móvil) / 24 (escritorio) → PASS
+# 22-12-2026 · 5.000:   LCP 978 ms · scroll hasta 5.000/5.000 · p95 frame 19,9 ms (base 20,0) → PASS
+```
+
+El dataset sintético se genera fuera del repo: `scripts/bench_pipeline.py --home /Volumes/EXTERNALSTG/Desarrollo/moodboard-bench/f2-5000 -n 5000 --size 640x800 --no-rebuild` (~8,5 min).
+
 ## Seguridad y privacidad
 
 - nginx `nginx-unprivileged` fijado, `read_only`, sin capabilities, 64 MiB / 0,25 CPU; `public/` montado en solo lectura.
@@ -72,4 +86,6 @@ Gate de la fase 1 (raíz aislada, fuera del repo):
 
 ## Pruebas de Miguel
 
+- [ ] **F3 · 2 semanas de uso diario** (en paralelo con las fases 4+): `make watch` en una terminal y alta diaria. Al final decide en DDR-004 si la rejilla sigue en celdas uniformes o pasa a masonry (con fotos muy apaisadas se ven márgenes arriba y abajo de la celda 4:5).
+- [ ] **F2 · Lighthouse en tu Chrome** sobre `http://127.0.0.1:8080` con tus fotos (el gate usa Chromium en Docker con datos sintéticos).
 - [ ] **F1 · 20 fotos reales:** suelta 20 fotos tuyas (mezcla iPhone HEIC y descargas) en `moodboard/inbox/`, ejecuta `make add` cronometrando desde que las arrastras hasta que aparecen en `http://127.0.0.1:8080` (objetivo: < 1 min). Después `make check` debe decir `OK`.
